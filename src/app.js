@@ -1798,7 +1798,7 @@ function emNode(n,pcs){if(n.nodeType===3)return esc(n.nodeValue);if(n.nodeType!=
  if(/^(thead|tbody|tr|td|th)$/.test(tag))return `<${tag}${sa}>${kids()}</${tag}>`;
  return `<div${sa}>${kids()}</div>`}
 function sumField(tx,k){const d=SUMF[k];if(!d||!tx)return null;S._sumC=S._sumC||{};const ck=tx.id+'|'+(tx._v||0)+'|'+(tx.updatedAt||0)+'|'+S.contacts.length+'|'+k;if(ck in S._sumC)return S._sumC[ck];if(Object.keys(S._sumC).length>300)S._sumC={};
- let out=null;const box=document.createElement('div');box.style.cssText='position:fixed;left:-10000px;top:0;width:760px';
+ let out=null;const box=document.createElement('div');box.className='sumdesk';box.style.cssText='position:fixed;left:-10000px;top:0;width:760px';
  try{box.innerHTML=summaryHTML(tx,{print:true,all:true});document.body.appendChild(box);const root=box.querySelector('.sum');const el=!root?null:d[0]==='*'?root:d[0]==='@sh'?root.querySelector('.sh'):root.querySelector(`[data-sk="${d[0]}"]`);
   if(el){const txt=(el.innerText||'').trim();if(txt)out={html:`<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#101828;max-width:760px;margin:6px 0">${emNode(el,null)}</div>`,text:txt}}}catch(e){console.error(e)}finally{box.remove()}
  S._sumC[ck]=out;return out}
@@ -2389,3 +2389,6 @@ init().then(checkImport).then(checkClients).then(checkVault).then(()=>setTimeout
 
 /* keep the sticky deal tabs right under the top bar, whatever its height (it wraps on phones) */
 (()=>{const set=()=>{const h=document.querySelector('header.top');if(h)document.documentElement.style.setProperty('--hdrh',h.offsetHeight+'px')};set();addEventListener('resize',set);addEventListener('load',set);const h=document.querySelector('header.top');if(h&&window.ResizeObserver)new ResizeObserver(set).observe(h)})();
+
+/* Phones: summary blocks in the email editor keep the desktop layout, scaled to fit the screen */
+(()=>{const fit=()=>{const ed=document.getElementById('emBody');if(!ed)return;const w=ed.clientWidth-24;document.documentElement.style.setProperty('--sumz',w>0&&w<760?String(Math.max(.3,w/760)):'1')};addEventListener('resize',fit);if(window.MutationObserver)new MutationObserver(()=>{if(document.getElementById('emBody'))fit()}).observe(document.body,{childList:true,subtree:true});})();

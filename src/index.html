@@ -475,6 +475,9 @@ html.dark .crq{background:rgba(46,144,250,.15)}html.dark .crqby,html.dark .crepi
 .attnm{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.attnm:hover{color:#175cd3}.sumchip{background:#eff8ff;border-color:#b2ddff}html.dark .sumchip{background:#102a43;border-color:#1d4f91}
 .cintake{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;padding:8px;border:1px dashed #b2ddff;border-radius:8px;background:#f5faff}html.dark .cintake{background:#0e1b33;border-color:#1d4f91}
 .spin{width:14px;height:14px;border:2px solid #b2ddff;border-top-color:#2e90fa;border-radius:50%;display:inline-block;animation:spn .8s linear infinite}@keyframes spn{to{transform:rotate(360deg)}}
+/* Summary blocks put into emails always use the desktop layout, even when made on a phone */
+.sumdesk .sum .two{grid-template-columns:1fr 1fr}.sumdesk .sum .tri{grid-template-columns:1fr 1fr 1fr}.sumdesk .sum .tri>div+div{border-left:1px solid #d0d5dd}.sumdesk .sum .pair{grid-template-columns:1fr 1fr}.sumdesk .sum .pair>div+div{border-left:1px solid #9aa4b2}.sumdesk .sum .dg{grid-template-columns:1fr 1fr}.sumdesk .sum .dgr:nth-child(odd){border-right:1px solid #9aa4b2}
+.rta div[style*="max-width:760px"]{width:760px;max-width:none!important;zoom:var(--sumz,1)}.rta table[role=presentation] td{border:0}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
