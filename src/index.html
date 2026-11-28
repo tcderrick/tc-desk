@@ -479,6 +479,19 @@ html.dark .crq{background:rgba(46,144,250,.15)}html.dark .crqby,html.dark .crepi
 .sumdesk .sum .two{grid-template-columns:1fr 1fr}.sumdesk .sum .tri{grid-template-columns:1fr 1fr 1fr}.sumdesk .sum .tri>div+div{border-left:1px solid #d0d5dd}.sumdesk .sum .pair{grid-template-columns:1fr 1fr}.sumdesk .sum .pair>div+div{border-left:1px solid #9aa4b2}.sumdesk .sum .dg{grid-template-columns:1fr 1fr}.sumdesk .sum .dgr:nth-child(odd){border-right:1px solid #9aa4b2}
 .rta div[style*="max-width:760px"]{width:760px;max-width:none!important;zoom:var(--sumz,1)}.rta table[role=presentation] td{border:0}
 .edtop{top:calc(var(--hdrh,0px) + var(--tabsh,0px))!important;z-index:3!important}.mininav{display:flex;align-items:center;gap:6px;margin:0 0 10px}.mininav .btn{min-width:38px}
+/* deal navigator: small buttons, symbol centered */
+.goto .btn{padding:0!important;width:30px;min-width:30px;height:30px;min-height:0!important;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center}.goto .gosrch input{height:30px;padding:2px 8px}
+.goto .btn:first-child{border-radius:8px 0 0 8px}.goto .btn:last-child{border-radius:0 8px 8px 0}
+.mininav{display:flex;align-items:center;justify-content:flex-end;gap:4px;margin:14px 0 4px}.mininav .btn{padding:0!important;width:30px;min-width:30px!important;height:30px;min-height:0!important;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center}.mininav .mut{padding:0 4px}
+@media (max-width:640px){.mininav{position:fixed;right:10px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:6;margin:0;background:var(--card,#fff);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(16,24,40,.18)}html.dark .mininav{background:#1f242c}.wrap{padding-bottom:84px}}
+/* phase and status the same size */
+.phbar .phcur,.phbar>label select{height:38px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+.phbar .phcur{min-width:170px}.phbar select{min-width:170px}
+@media (max-width:640px){.phbar .phpick,.phbar>label{flex:1 1 40%;min-width:0}.phbar .phcur{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.phbar>label select{flex:1;min-width:0;width:100%}.phbar>.btn:not(.dact){flex:1 1 26%;min-width:0;white-space:nowrap}}
+/* phase filter folds up on phones */
+.phtog{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:default}.mobonly{display:none}
+@media (max-width:640px){.phtog{cursor:pointer}.mobonly{display:inline}.phbox:not(.open) #phChips,.phbox:not(.open) .phhead>span{display:none}.phbox:not(.open) .phhead{margin-bottom:0!important}}
+.sumcli{font-size:12px}.sumcli.on{background:#ecfdf3;border-color:#abefc6;color:#067647}html.dark .sumcli.on{background:#053321;border-color:#085d3a;color:#75e0a7}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
