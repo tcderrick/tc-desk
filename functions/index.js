@@ -180,12 +180,38 @@ function boxRe(box) {
   const i = box.indexOf('@'); const q = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(q(box.slice(0, i)) + '\\+([a-z0-9-]+)@' + q(box.slice(i + 1)), 'gi');
 }
+const INTAKE = { listing: 'listing', listings: 'listing', transaction: 'transaction', transactions: 'transaction' };
+async function intakeOne(box, id, kind) {
+  const cid = 'in_' + id; const ref = db.doc('chat/' + cid);
+  if ((await ref.get()).exists) return;
+  const m = await gmail(box, `messages/${id}?format=full`);
+  const hd = {}; ((m.payload && m.payload.headers) || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
+  const o = walk(m.payload, { html: '', text: '', atts: [] }); const atts = [];
+  for (let i = 0; i < o.atts.length && atts.length < 20; i++) {
+    const a = o.atts[i]; if (a.size > 15 * 1048576) continue;
+    try {
+      let d = a.data; if (!d && a.aid) d = (await gmail(box, `messages/${id}/attachments/${a.aid}`)).data;
+      d = b64u(d || '').replace(/\s+/g, ''); const n = Math.max(1, Math.ceil(d.length / 700000)); const k = atts.length;
+      for (let c = 0; c < n; c++) await db.doc(`chatatt/${cid}_${k}_${c}`).set({ id: `${cid}_${k}_${c}`, d: d.slice(c * 700000, (c + 1) * 700000) });
+      atts.push({ name: a.name, type: a.type, size: a.size, n });
+    } catch (e) { console.error('intake att', e.message); }
+  }
+  const from = hd.from || ''; const who = (/^\s*"?([^"<]*?)"?\s*</.exec(from) || [])[1] || addrOf(from);
+  let body = (o.text || String(o.html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();
+  if (body.length > 700) body = body.slice(0, 700) + '…';
+  const now = Date.now();
+  const msg = { id: cid, txId: '__team', by: '📥 ' + (who || 'Email'), byLogin: '', text: `New ${kind} email from ${from}\nSubject: ${hd.subject || '(no subject)'}${body ? '\n\n' + body : ''}`, at: now, createdAt: now, updatedAt: now, atts, intake: { kind, from, subject: hd.subject || '', mid: id } };
+  await ref.set(enc(msg));
+}
 async function importOne(box, id) {
   const md = await gmail(box, `messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To`);
   const hs = ((md.payload && md.payload.headers) || []).map(h => h.value).join(', ');
   const re = boxRe(box); const found = []; let mm;
   while ((mm = re.exec(hs))) found.push(mm[1].toLowerCase());
   if (!found.length) return null; // not for a deal: no database reads at all
+  // tc+listing@ / tc+transaction@ (or plural): a new file to set up. Post it to Team chat with its attachments.
+  const ik = found.find(c => INTAKE[c]);
+  if (ik) { await intakeOne(box, id, INTAKE[ik]); return null; }
   // A reply to a client-chat email: tc+<code>-chat-<token>@...
   const ck = found.find(c => c.includes('-chat-'));
   let chatNote = '';
