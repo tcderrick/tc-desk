@@ -495,6 +495,24 @@ html.dark .crq{background:rgba(46,144,250,.15)}html.dark .crqby,html.dark .crepi
 .tkph{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tkphc{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:640px){.tkph{flex-basis:100%}.tkph:not(.open) .tkphc{display:none}.tkhd{display:none!important}.tkviews{flex-wrap:nowrap!important;gap:6px!important}.tkviews .seg button{padding:5px 8px;font-size:13px;white-space:nowrap}
  .dnav{flex-wrap:nowrap!important;gap:6px!important}.dnav>.btn.ghost{padding:4px 2px;font-size:13px;white-space:nowrap}.dnav .gosrch input{width:76px}.phpick>.mut.small{font-size:12px;font-weight:600}.phbar .phcur{font-size:16px;font-weight:500;padding:0 10px}}
+/* Tasks on phones: compact two-line rows */
+.c-br{display:none}
+@media (max-width:640px){
+ #tkBar:not(.flopen) .tkf{display:none!important}.tkflb{flex:none}#tkBar #tkQ{min-width:0!important}
+ #tkBar .tkfb .fchip{padding:3px 9px;font-size:13px}
+ .tkpgrid{display:flex!important;flex-wrap:wrap!important;align-items:center;gap:3px 6px!important;padding:8px 6px!important}
+ .tkhd.tkpgrid{display:none!important}
+ .tkpgrid>.c-chk{order:0;flex:0 0 22px}.tkpgrid>.c-tt{order:1;flex:1 1 0!important;min-width:0}
+ .tkpgrid>span.c-br{display:block!important;order:3;flex-basis:100%;height:0}
+ .tkpgrid>.c-who{order:4}.tkpgrid>.c-dt{order:5}.tkpgrid>.c-st{order:6;flex:none}.tkpgrid>.c-fl{order:7;margin-left:0!important}.tkpgrid>.c-em{order:8}.tkpgrid>.c-p1{order:9}
+ .tkpgrid>span:empty:not(.c-br){display:none}.tkpgrid>.c-who{margin-left:28px}.tkpgrid:not(:has(>.c-who:not(:empty)))>.c-dt{margin-left:28px}
+ .tkpgrid .tkt{font-size:15px;line-height:1.3}
+ .tkpgrid .tkd{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:12.5px}
+ .tkpgrid .c-dt{font-size:12.5px;white-space:nowrap}.tkpgrid .origd{display:none}
+ .tkpgrid .chipw{font-size:11.5px;padding:1px 7px}.tkpgrid .c-st .pill{font-size:11.5px;padding:1px 7px;white-space:nowrap}
+ .tkpgrid .c-p1 *{font-size:11px}.tkpgrid .bem{transform:scale(.85)}
+ .tkgh{padding:8px 10px!important}
+}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
