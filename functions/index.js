@@ -345,7 +345,7 @@ async function digestDaily(cfg) {
   const from = 'TC Desk <' + addrOf(splitList(cfg.from)[0] || box) + '>';
   let sent = 0;
   for (const m of mems) {
-    const mine = items.filter(i => i.w === m.name || i.w === '*');
+    const mine = items.filter(i => !i.w || i.w === m.name || i.w === '*');
     const od = mine.filter(i => i.d < now.day), td = mine.filter(i => i.d === now.day), up = mine.filter(i => i.d > now.day);
     if (!od.length && !td.length && !up.length && !forced) continue;
     const li = i => `<li style="margin:3px 0"><a href="${APP_URL}/#v=detail&tx=${encodeURIComponent(i.x)}" style="color:#175cd3;text-decoration:none"><b>${escH(i.t)}</b></a>${i.c ? ' <span style="color:#6941c6;font-size:12px">critical date</span>' : ''}<br><span style="color:#667085;font-size:13px">${escH(i.a)} · ${fmt(i.d)}</span></li>`;
@@ -392,6 +392,7 @@ async function sdDaily(cfg) {
       const text = `${q.hi || 'Hello,'}\n\n${q.msg || ''}\n\n${q.addr || ''}:\n${its.map(it => '- ' + it.name).join('\n')}\n\nThank you`;
       if (!splitList(q.to).length) throw new Error('No one to send it to');
       await sendOne({ to: q.to, cc: q.cc || '', subject: q.subject, html, text, files }, '', cfg);
+      try { const oid = 'sd_' + d.id + '_' + Date.now(); await db.doc('outbox/' + oid).set(enc({ id: oid, txId: q.txId || String(d.id).replace(/_(oth|us)$/, ''), name: 'Document reminder', addr: q.addr || '', st: 'sent', sentAt: Date.now(), at: Date.now(), subject: q.subject || '', to: q.to || '', cc: q.cc || '', html, text, att: [], attNames: files.map(f => f.name), byName: 'Automatic', by: '', srv: true, logged: true, sd: true })); } catch (e) { console.error('sd log', e.message); }
     } catch (e) { console.error('sent docs', d.id, e.message); await d.ref.update({ err: e.message, last: q.last || '' }).catch(() => {}); }
   }
 }
