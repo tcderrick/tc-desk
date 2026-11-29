@@ -542,6 +542,31 @@ html.dark .crq{background:rgba(46,144,250,.15)}html.dark .crqby,html.dark .crepi
  .rtb{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.rtb::-webkit-scrollbar{display:none}.rtb>*{flex:none}.rte.more .rtb{flex-wrap:wrap}
  .emedit>.row:last-child{gap:6px}.emedit>.row:last-child .btn{padding:5px 9px;font-size:13px}
 }
+/* email: four buttons, attachments on one line, phone toolbar */
+.emfromnote{margin:4px 0 6px}.emsend4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px}.emsend4 .btn{justify-content:center;padding:8px 4px;white-space:nowrap}
+.ematt{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ematt .sumchip{gap:4px}.ematt .sumchip .mut{display:none}
+.obdg{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}.obdg input{margin-top:3px;width:auto}
+.phidden{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)}
+@media (max-width:640px){
+ .emsend4 .btn{font-size:13px;padding:8px 2px}
+ .ematt{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.ematt>*{flex:none}.ematt>.mut.small{display:none}.ematt .btn{padding:5px 8px;font-size:13px}.ematt .attchip,.ematt .sumcli{font-size:12px}
+ .rtb{flex-wrap:wrap!important;overflow:visible!important}.rtb>*{flex:none}
+ .rtb select[data-rtefont]{order:4;max-width:74px}.rtb [data-rte=bold]{order:1}.rtb [data-rte=italic]{order:2}.rtb [data-rte=underline]{order:3}.rtb .rtcolb{order:5}.rtb [data-rte=link]{order:6}.rtb select[data-rtesize]{order:7;max-width:60px}.rtb .rtmore{order:8;margin-left:auto}
+ .rtb button{min-width:28px;padding:4px 5px}
+ .rte:not(.more) .rtb .rtm,.rte:not(.more) .rtb [data-rte=dates],.rte:not(.more) .rtb [data-act=fb-open]{display:none!important}
+ .rte.more .rtb .rtm,.rte.more .rtb [data-rte=dates],.rte.more .rtb [data-act=fb-open]{order:10;display:inline-flex!important;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;font-size:12.5px}
+ .rte.more .rtb .rtm::after{content:attr(data-lbl);font-size:12px}
+ html.dark .rte.more .rtb .rtm{background:#222}
+ .artbl thead{display:none}.artbl,.artbl tbody{display:block;width:100%}
+ .artbl tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+ .artbl td{display:inline;padding:0!important;border:0!important;white-space:normal!important;max-width:none!important;position:static!important;box-shadow:none!important;background:none!important;font-size:12.5px;color:var(--mut)}
+ .artbl td:nth-child(1){flex:1 1 calc(100% - 110px);font-size:14px;color:var(--ink)}.artbl td:nth-child(9){flex:none;margin-left:auto}
+ .artbl td:nth-child(2),.artbl td:nth-child(3),.artbl td:nth-child(4){order:2}.artbl td:nth-child(3)::before,.artbl td:nth-child(4)::before{content:'· '}
+ .artbl td:nth-child(5){order:3;flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important}
+ .artbl td:nth-child(6),.artbl td:nth-child(8){order:4}.artbl td:nth-child(8)::before{content:'Closed '}.artbl td:nth-child(7),.artbl td:nth-child(10){display:none}
+ .artbl tr.arpg{display:block}.artbl tr.arpg td{display:block;color:inherit}
+ .scroll:has(>.artbl){overflow:visible}
+}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
