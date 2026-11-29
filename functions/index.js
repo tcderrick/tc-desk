@@ -312,6 +312,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await mailToken(box); p.ok = true; p.sendOk = true; p.err = ''; } catch (e) { p.ok = false; p.sendOk = false; p.err = e.message; await status(p); return; }
   try { await sendDue(cfg); p.outErr = ''; } catch (e) { p.outErr = e.message; }
   try { await sdDaily(cfg); p.sdErr = ''; } catch (e) { p.sdErr = e.message; }
+  try { await digestDaily(cfg); p.dgErr = ''; } catch (e) { p.dgErr = e.message; }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);
@@ -324,11 +325,42 @@ function ptParts(d = new Date()) {
   const s = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false, weekday: 'short' }).formatToParts(d);
   const g = k => (s.find(x => x.type === k) || {}).value; return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: +g('hour') % 24, wd: g('weekday') };
 }
+/* ---------- morning summary: overdue + due today, per team member ---------- */
+async function digestDaily(cfg) {
+  const G = await setting('digest'); if (!G.on && !G.force) return;
+  const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
+  const ref = db.doc('srv/digest'); const st = (await ref.get()).data() || {};
+  const forced = G.force && G.force !== st.forceDone;
+  if (!forced) {
+    const BH = await setting('bizhours'); const bizDays = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
+    if (!G.on || now.hour !== (+G.hour || 7) || st.last === now.day || !bizDays.includes(wdN) || (BH.hol || []).includes(now.day)) return;
+  }
+  const box = mailboxOf(cfg); if (!box) return;
+  const data = await setting('digestdata'); const items = (data.items || []).filter(i => i.d && i.d <= now.day);
+  const mems = (await db.collection('members').get()).docs.map(d => dec(d.data())).filter(m => m && m.email && (G.who || {})[m.name] !== false);
+  const fmt = d => { const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+  const from = 'TC Desk <' + addrOf(splitList(cfg.from)[0] || box) + '>';
+  let sent = 0;
+  for (const m of mems) {
+    const mine = items.filter(i => i.w === m.name || i.w === '*');
+    const od = mine.filter(i => i.d < now.day), td = mine.filter(i => i.d === now.day);
+    if (!od.length && !td.length && !forced) continue;
+    const li = i => `<li style="margin:3px 0"><a href="${APP_URL}/#v=detail&tx=${encodeURIComponent(i.x)}" style="color:#175cd3;text-decoration:none"><b>${escH(i.t)}</b></a>${i.c ? ' <span style="color:#6941c6;font-size:12px">critical date</span>' : ''}<br><span style="color:#667085;font-size:13px">${escH(i.a)} · ${fmt(i.d)}</span></li>`;
+    const sec = (h, L, col) => L.length ? `<h3 style="margin:16px 0 4px;font-size:15px;color:${col}">${h} (${L.length})</h3><ul style="padding-left:18px;margin:0">${L.map(li).join('')}</ul>` : '';
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:600px"><p>Good morning ${escH(m.name)},</p>${od.length || td.length ? '' : '<p>Nothing overdue or due today. Enjoy the day!</p>'}${sec('Overdue', od, '#b42318')}${sec('Due today', td, '#b54708')}<p style="margin-top:18px;color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → Morning summary email.</p></div>`;
+    const text = `Good morning ${m.name},\n\n` + (od.length ? 'Overdue:\n' + od.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') + '\n\n' : '') + (td.length ? 'Due today:\n' + td.map(i => `- ${i.t} (${i.a})`).join('\n') : '');
+    await sendOne({ from, to: m.email, subject: `Morning summary · ${od.length} overdue, ${td.length} due today`, html, text, noCc: true }, '', cfg); sent++;
+  }
+  await ref.set(Object.assign({}, st, forced ? { forceDone: G.force } : { last: now.day }, { at: Date.now(), sent }));
+  await db.doc('settings/digest').set(enc(Object.assign({}, G, { lastSent: Date.now() })));
+}
 async function sdDaily(cfg) {
   const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
+  const BH = await setting('bizhours'); const bizDays = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
+  const offToday = !bizDays.includes(wdN) || (BH.hol || []).includes(now.day);
   const snap = await db.collection('sdq').where('pending', '>', 0).get();
-  const due = x => {
+  const due = x => { if (offToday) return false;
     const days = Array.isArray(x.days) && x.days.length ? x.days : [1, 2, 3, 4, 5]; const hour = +x.hour || 9;
     if (!x.auto || !days.includes(wdN) || now.hour < hour || now.hour >= hour + 3 || x.last === now.day) return false;
     if (x.last && dayDiff(now.day, x.last) < (+x.every || 1)) return false; return true;
