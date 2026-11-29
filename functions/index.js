@@ -479,6 +479,14 @@ exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB
     const rl = db.doc('srv/lr_' + Buffer.from(email).toString('base64url').slice(0, 120));
     const last = ((await rl.get()).data() || {}).at || 0; if (Date.now() - last < 15e3) return;
     await rl.set({ at: Date.now() });
+    if (r.mode === 'code') {
+      const code = String(require('crypto').randomInt(0, 1000000)).padStart(6, '0');
+      await db.doc('otp/' + otpKey(email)).set({ h: otpHash(email, code), exp: Date.now() + 10 * 60e3, tries: 0, at: Date.now() });
+      const cfg = await setting('sending'); const box = splitList(cfg.from)[0] || mailboxOf(cfg);
+      const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#101828;max-width:520px"><p>Hello,</p><p>Here's your code to sign in to TC Desk as <b>${escH(email)}</b>:</p><p style="font-family:'Courier New',monospace;font-size:34px;font-weight:bold;letter-spacing:8px;background:#f2f4f7;border:1px solid #d0d5dd;border-radius:10px;padding:14px 18px;display:inline-block;margin:6px 0">${code}</p><p style="color:#475467;font-size:13px">Copy it into the sign-in screen. It expires in 10 minutes and works once. If you didn't ask to sign in, you can ignore this email.</p></div>`;
+      await sendOne({ from: 'TC Desk <' + addrOf(box) + '>', to: email, subject: `${code} is your TC Desk sign-in code`, html, text: `Your TC Desk sign-in code: ${code}\n\nIt expires in 10 minutes and works once. If you didn't ask to sign in, ignore this email.`, noCc: true }, '', cfg);
+      return;
+    }
     const origin = LINK_ORIGINS.find(o => String(r.url || '').startsWith(o)) || LINK_ORIGINS[0];
     const link = await admin.auth().generateSignInWithEmailLink(email, { url: origin + '/', handleCodeInApp: true });
     const cfg = await setting('sending');
@@ -492,6 +500,34 @@ exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB
   }
 });
 
+
+/* ---------- sign-in codes ----------
+   The guest writes otpchk/{id} with the code; we check it and answer in otpres/{id} with a one-time sign-in token. */
+const otpKey = email => require('crypto').createHash('sha256').update('k:' + email).digest('hex').slice(0, 40);
+const otpHash = (email, code) => require('crypto').createHash('sha256').update(email + ':' + code + ':' + PROJECT).digest('hex');
+exports.otpCheck = onDocumentCreated({ document: 'otpchk/{id}', memory: '256MiB', timeoutSeconds: 60 }, async ev => {
+  const r = ev.data && ev.data.data(); if (!r) return; const id = ev.params.id; const res = db.doc('otpres/' + id);
+  const answer = o => res.set(Object.assign({ uid: r.uid, at: Date.now() }, o));
+  try {
+    const email = String(r.email || '').trim().toLowerCase(); const code = String(r.code || '').replace(/\D/g, '');
+    const ref = db.doc('otp/' + otpKey(email)); const o = (await ref.get()).data();
+    if (!o) { await answer({ ok: false, err: 'none' }); return; }
+    if (Date.now() > o.exp) { await ref.delete(); await answer({ ok: false, err: 'expired' }); return; }
+    if ((o.tries || 0) >= 5) { await ref.delete(); await answer({ ok: false, err: 'toomany' }); return; }
+    if (otpHash(email, code) !== o.h) { await ref.set({ tries: (o.tries || 0) + 1 }, { merge: true }); await answer({ ok: false, err: 'wrong', left: 4 - (o.tries || 0) }); return; }
+    await ref.delete();
+    let u; try { u = await admin.auth().getUserByEmail(email); } catch (e) { u = await admin.auth().createUser({ email, emailVerified: true }); }
+    if (!u.emailVerified) await admin.auth().updateUser(u.uid, { emailVerified: true });
+    const token = await admin.auth().createCustomToken(u.uid);
+    await answer({ ok: true, token });
+  } catch (e) { console.error('otpCheck', e.message); try { await answer({ ok: false, err: 'server' }); } catch (e2) {} }
+  finally {
+    try { await ev.data.ref.delete(); } catch (e) {}
+    await new Promise(x => setTimeout(x, 20000));
+    try { await res.delete(); } catch (e) {}
+    try { if (r.uid) await admin.auth().deleteUser(r.uid); } catch (e) {}
+  }
+});
 
 /* ---------- client chat by email ----------
    A team message with "email them" ticked goes out from the team address with:

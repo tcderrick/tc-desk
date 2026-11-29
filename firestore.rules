@@ -34,7 +34,17 @@ service cloud.firestore {
     match /linkreq/{id} {
       allow create: if request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'
         && request.resource.data.uid == request.auth.uid && request.resource.data.email is string
-        && request.resource.data.email.size() < 200 && request.resource.data.keys().hasOnly(['uid', 'email', 'url', 'at']);
+        && request.resource.data.email.size() < 200 && request.resource.data.keys().hasOnly(['uid', 'email', 'url', 'at', 'mode']);
+    }
+    // Email codes: a temporary guest hands in the code it was emailed; the server answers in otpres with a sign-in token.
+    match /otpchk/{id} {
+      allow create: if request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'
+        && request.resource.data.uid == request.auth.uid && request.resource.data.email is string
+        && request.resource.data.email.size() < 200 && request.resource.data.code is string
+        && request.resource.data.code.size() <= 12 && request.resource.data.keys().hasOnly(['uid', 'email', 'code', 'at']);
+    }
+    match /otpres/{id} {
+      allow get: if request.auth != null && (resource == null || resource.data.uid == request.auth.uid);
     }
     // Sign-ups: someone outside the team tells us who they are (their own record only).
     match /signups/{email} {
@@ -97,8 +107,8 @@ service cloud.firestore {
     // Roles: Derrick, or a teammate marked Admin, can change templates, phases and the team. Members can't.
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
-      allow read: if !(col in ['logins', 'ws', 'wsmem']) && isTeam();
-      allow write: if !(col in ['logins', 'ws', 'wsmem']) && isTeam()
+      allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres']) && isTeam();
+      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres']) && isTeam()
         && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin());
     }
   }

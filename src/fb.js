@@ -2,7 +2,7 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut, reauthenticateWithPopup, linkWithPopup,
-  sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, signInAnonymously,
+  sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, signInAnonymously, signInWithCustomToken,
   setPersistence, browserLocalPersistence
 } from 'firebase/auth';
 import {
@@ -92,7 +92,7 @@ function signupScreen(msg) {
   ${tc ? '<input type="hidden" id="sA" value="">' : `<input id="sA" placeholder="Property address you're working on (optional)" value="${esc(p.note || '')}">`}
   <div class="lor"><span>then confirm your email</span></div>
   <button class="btn pri lbtn" type="button" id="sG">${tc ? 'Create my TC Desk with Google' : 'Create account with Google'}</button>
-  <div class="lrow" style="margin-top:8px"><input id="sE" type="email" placeholder="you@example.com" autocomplete="email" value="${esc(p.email || '')}"><button class="btn" type="submit">Email me a link</button></div></form>`);
+  <div class="lrow" style="margin-top:8px"><input id="sE" type="email" placeholder="you@example.com" autocomplete="email" value="${esc(p.email || '')}"><button class="btn" type="submit">Email me a code</button></div></form>`);
   const grab = () => { const name = $('#sN').value.trim(); if (!name) { $('#sN').focus(); $('#sN').reportValidity && $('#sN').reportValidity(); return null }
     const d = { name: name.slice(0, 120), role: $('#sR').value, company: $('#sC').value.trim().slice(0, 120), phone: $('#sP').value.trim().slice(0, 40), note: $('#sA').value.trim().slice(0, 200), email: $('#sE').value.trim().toLowerCase() };
     localStorage.setItem('tcdSignup', JSON.stringify(d)); return d };
@@ -105,37 +105,81 @@ function signupScreen(msg) {
     try { await signInWithPopup(auth, new GoogleAuthProvider()) } catch (e) { if (e.code !== 'auth/popup-closed-by-user') signupScreen('Google sign-in did not finish: ' + esc(e.code || e.message)) } };
   $('#suPre').onsubmit = ev => { ev.preventDefault(); const d = grab(); if (!d) return; if (!d.email) { $('#sE').focus(); return } sendLink(d.email, true) };
 }
+// Email sign-in: the server emails a 6-digit code (good for 10 minutes) that the person pastes here.
+const CODE_MS = 10 * 60e3;
+const rid2 = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+function codePending() { try { const p = JSON.parse(localStorage.getItem('tcdCodeFor') || 'null'); return p && Date.now() - p.at < CODE_MS ? p : null } catch (e) { return null } }
 async function sendLink(email, isNew) {
-  // Show "Check your email" right away; the request finishes in the background.
   linkBusy = true;
   localStorage.setItem('tcdLinkEmail', email);
-  const shown = () => {
-    shell(`<h3>Check your email</h3><p>${isNew ? `We're sending a link to <b>${esc(email)}</b> to finish creating your account.` : `If <b>${esc(email)}</b> has access, a sign-in link is on its way from our team address.`} Open it on this device. It can take a minute, so check spam too.</p><p class="mut small" id="lnkSt">Sending…</p><button class="btn" id="back">Back</button>`);
-    $('#back').onclick = () => { linkBusy = false; isNew ? signupScreen() : loginScreen(); };
-  };
-  shown();
+  localStorage.setItem('tcdCodeFor', JSON.stringify({ email, isNew: !!isNew, at: Date.now() }));
+  codeScreen(email, isNew, '', true);
   const st = t => { const el = document.getElementById('lnkSt'); if (el) el.textContent = t; };
   try {
-    try {
-      const a = await signInAnonymously(auth);
-      const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      await setDoc(doc(fs, 'linkreq', id), { uid: a.user.uid, email, url: location.origin + '/', at: Date.now() });
-      await signOut(auth);
-    } catch (e1) {
-      console.warn('server link', e1); try { if (auth.currentUser && auth.currentUser.isAnonymous) await signOut(auth); } catch (e2) {}
-      await sendSignInLinkToEmail(auth, email, { url: location.origin + '/', handleCodeInApp: true });
+    const a = await signInAnonymously(auth);
+    await setDoc(doc(fs, 'linkreq', rid2()), { uid: a.user.uid, email, url: location.origin + '/', at: Date.now(), mode: 'code' });
+    await signOut(auth);
+    st('Sent. It can take a minute, so check spam too.');
+  } catch (e) {
+    try { if (auth.currentUser && auth.currentUser.isAnonymous) await signOut(auth); } catch (e2) {}
+    linkBusy = false; localStorage.removeItem('tcdCodeFor');
+    (isNew ? signupScreen : loginScreen)('Could not send the code: ' + esc(e.code || e.message));
+  }
+}
+function codeScreen(email, isNew, msg, sending) {
+  linkBusy = true;
+  shell(`<h3>Enter your code</h3><p>${isNew ? `We're emailing a 6-digit code to <b>${esc(email)}</b> to finish creating your account.` : `If <b>${esc(email)}</b> has access, a 6-digit code is on its way from our team address.`} Copy it from the email and paste it here. It expires in 10 minutes.</p>
+  ${msg ? `<div class="lmsg">${msg}</div>` : ''}
+  <form id="otpF" class="lotp"><input id="otpIn" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="12" placeholder="123456" aria-label="6-digit code" style="font-size:28px;letter-spacing:8px;text-align:center;font-family:ui-monospace,Menlo,monospace;padding:10px;width:100%;box-sizing:border-box"><button class="btn pri lbtn" type="submit" id="otpGo" style="margin-top:10px">Sign in</button></form>
+  <p class="mut small" id="lnkSt">${sending ? 'Sending…' : ''}</p>
+  <div class="row" style="gap:14px;justify-content:center;flex-wrap:wrap"><button class="linkbtn" type="button" id="otpRe">Send a new code</button><button class="linkbtn" type="button" id="back">Use a different email</button></div>`);
+  const inp = $('#otpIn'); setTimeout(() => inp && inp.focus(), 50);
+  const go = () => { const c = inp.value.replace(/\D/g, ''); if (c.length !== 6) { inp.focus(); return } verifyCode(email, isNew, c) };
+  inp.addEventListener('input', () => { const c = inp.value.replace(/\D/g, '').slice(0, 6); if (inp.value !== c) inp.value = c; if (c.length === 6) go(); });
+  $('#otpF').onsubmit = ev => { ev.preventDefault(); go() };
+  $('#otpRe').onclick = () => sendLink(email, isNew);
+  $('#back').onclick = () => { linkBusy = false; localStorage.removeItem('tcdCodeFor'); isNew ? signupScreen() : loginScreen(); };
+}
+let otpBusy = false;
+async function verifyCode(email, isNew, code) {
+  if (otpBusy) return; otpBusy = true;
+  const btn = $('#otpGo'), inp = $('#otpIn'); if (btn) { btn.disabled = true; btn.textContent = 'Checking…' } if (inp) inp.disabled = true;
+  const fail = m => { otpBusy = false; codeScreen(email, isNew, m) };
+  let unsub = null, timer = null;
+  try {
+    const a = await signInAnonymously(auth); const id = rid2();
+    const res = await new Promise((ok, no) => {
+      timer = setTimeout(() => no(new Error('timeout')), 30000);
+      unsub = onSnapshot(doc(fs, 'otpres', id), s => { if (s.exists()) ok(s.data()) }, no);
+      setDoc(doc(fs, 'otpchk', id), { uid: a.user.uid, email, code, at: Date.now() }).catch(no);
+    });
+    clearTimeout(timer); unsub && unsub();
+    if (res.ok && res.token) {
+      localStorage.removeItem('tcdCodeFor'); localStorage.removeItem('tcdLinkEmail');
+      if (btn) btn.textContent = 'Signing in…';
+      linkBusy = false; await signInWithCustomToken(auth, res.token); otpBusy = false; return;
     }
-    st('Sent. Check your inbox.');
-  } catch (e) { linkBusy = false; (isNew ? signupScreen : loginScreen)('Could not send the link: ' + esc(e.code || e.message)); }
+    try { await signOut(auth) } catch (e) {}
+    if (res.err === 'wrong') return fail(`That code doesn't match. ${res.left > 0 ? `You have ${res.left} more ${res.left === 1 ? 'try' : 'tries'}.` : 'Send a new code to try again.'}`);
+    if (res.err === 'expired') return fail('That code has expired. Tap "Send a new code".');
+    if (res.err === 'toomany') return fail('Too many tries. Tap "Send a new code".');
+    if (res.err === 'none') return fail('There\'s no active code for this email. Tap "Send a new code".');
+    return fail('Something went wrong on our side. Please try again.');
+  } catch (e) {
+    clearTimeout(timer); unsub && unsub();
+    try { if (auth.currentUser && auth.currentUser.isAnonymous) await signOut(auth) } catch (e2) {}
+    fail(e && e.message === 'timeout' ? 'Checking took too long. Please try again.' : 'Could not check the code: ' + esc((e && (e.code || e.message)) || ''));
+  }
 }
 function loginScreen(msg) {
   if (suMode) return signupScreen(msg);
+  if (!msg) { const pc = codePending(); if (pc) return codeScreen(pc.email, pc.isNew); }
   shell(`<div class="ltabs"><button type="button" class="on">Sign in</button><button type="button" id="tUp">Create account</button></div>
   <p class="mut">Sign in to continue.</p>
   ${msg ? `<div class="lmsg">${msg}</div>` : ''}
   <button class="btn pri lbtn" id="gBtn"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg> Sign in with Google</button>
-  <div class="lor"><span>or get a sign-in link by email</span></div>
-  <form id="elForm" class="lrow"><input id="elEmail" type="email" placeholder="you@example.com" required autocomplete="email"><button class="btn" type="submit">Email me a link</button></form>`);
+  <div class="lor"><span>or get a sign-in code by email</span></div>
+  <form id="elForm" class="lrow"><input id="elEmail" type="email" placeholder="you@example.com" required autocomplete="email"><button class="btn" type="submit">Email me a code</button></form>`);
   $('#gBtn').onclick = async () => {
     localStorage.removeItem('tcdSignup');
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
@@ -162,7 +206,7 @@ async function finishEmailLink() {
     history.replaceState(null, '', '/');
     if (auth.currentUser && !auth.currentUser.isAnonymous) return;
     linkBusy = true; // keep this message on screen
-    loginScreen(le ? 'That link has expired. Tap "Email me a link" for a fresh one, or just reply to the email.' : 'That sign-in link did not work. It may have expired. Send a new one.');
+    loginScreen(le ? 'That link has expired. Tap "Email me a code" to sign in, or just reply to the email.' : 'That sign-in link did not work. It may have expired. Tap "Email me a code" instead.');
     const f = document.getElementById('elEmail'); if (f && email) f.value = email;
   }
 }
