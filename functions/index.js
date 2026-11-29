@@ -336,20 +336,23 @@ async function digestDaily(cfg) {
     if (!G.on || now.hour !== (+G.hour || 7) || st.last === now.day || !bizDays.includes(wdN) || (BH.hol || []).includes(now.day)) return;
   }
   const box = mailboxOf(cfg); if (!box) return;
-  const data = await setting('digestdata'); const items = (data.items || []).filter(i => i.d && i.d <= now.day);
+  const BH2 = await setting('bizhours'); const bd2 = Array.isArray(BH2.days) && BH2.days.length ? BH2.days : [1, 2, 3, 4, 5]; const hol2 = BH2.hol || [];
+  const ah = Math.max(0, Math.min(2, +G.ahead || 0)); let lim = now.day;
+  if (ah) { const x = new Date(now.day + 'T12:00:00Z'); let k = 0; while (k < ah) { x.setUTCDate(x.getUTCDate() + 1); const v = x.toISOString().slice(0, 10); if (bd2.includes(x.getUTCDay()) && !hol2.includes(v)) k++; } lim = x.toISOString().slice(0, 10); }
+  const data = await setting('digestdata'); const items = (data.items || []).filter(i => i.d && i.d <= lim);
   const mems = (await db.collection('members').get()).docs.map(d => dec(d.data())).filter(m => m && m.email && (G.who || {})[m.name] !== false);
   const fmt = d => { const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
   const from = 'TC Desk <' + addrOf(splitList(cfg.from)[0] || box) + '>';
   let sent = 0;
   for (const m of mems) {
     const mine = items.filter(i => i.w === m.name || i.w === '*');
-    const od = mine.filter(i => i.d < now.day), td = mine.filter(i => i.d === now.day);
-    if (!od.length && !td.length && !forced) continue;
+    const od = mine.filter(i => i.d < now.day), td = mine.filter(i => i.d === now.day), up = mine.filter(i => i.d > now.day);
+    if (!od.length && !td.length && !up.length && !forced) continue;
     const li = i => `<li style="margin:3px 0"><a href="${APP_URL}/#v=detail&tx=${encodeURIComponent(i.x)}" style="color:#175cd3;text-decoration:none"><b>${escH(i.t)}</b></a>${i.c ? ' <span style="color:#6941c6;font-size:12px">critical date</span>' : ''}<br><span style="color:#667085;font-size:13px">${escH(i.a)} · ${fmt(i.d)}</span></li>`;
     const sec = (h, L, col) => L.length ? `<h3 style="margin:16px 0 4px;font-size:15px;color:${col}">${h} (${L.length})</h3><ul style="padding-left:18px;margin:0">${L.map(li).join('')}</ul>` : '';
-    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:600px"><p>Good morning ${escH(m.name)},</p>${od.length || td.length ? '' : '<p>Nothing overdue or due today. Enjoy the day!</p>'}${sec('Overdue', od, '#b42318')}${sec('Due today', td, '#b54708')}<p style="margin-top:18px;color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → Morning summary email.</p></div>`;
-    const text = `Good morning ${m.name},\n\n` + (od.length ? 'Overdue:\n' + od.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') + '\n\n' : '') + (td.length ? 'Due today:\n' + td.map(i => `- ${i.t} (${i.a})`).join('\n') : '');
-    await sendOne({ from, to: m.email, subject: `Morning summary · ${od.length} overdue, ${td.length} due today`, html, text, noCc: true }, '', cfg); sent++;
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:600px"><p>Good morning ${escH(m.name)},</p>${od.length || td.length ? '' : '<p>Nothing overdue or due today.</p>'}${sec('Overdue', od, '#b42318')}${sec('Due today', td, '#b54708')}${ah ? sec('Look ahead: next ' + ah + ' business day' + (ah > 1 ? 's' : '') + ', through ' + fmt(lim), up, '#175cd3') : ''}<p style="margin-top:18px;color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → Morning summary email.</p></div>`;
+    const text = `Good morning ${m.name},\n\n` + (od.length ? 'Overdue:\n' + od.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') + '\n\n' : '') + (td.length ? 'Due today:\n' + td.map(i => `- ${i.t} (${i.a})`).join('\n') + '\n\n' : '') + (up.length ? 'Look ahead:\n' + up.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') : '');
+    await sendOne({ from, to: m.email, subject: `Morning summary · ${od.length} overdue, ${td.length} due today${ah ? ', ' + up.length + ' coming up' : ''}`, html, text, noCc: true }, '', cfg); sent++;
   }
   await ref.set(Object.assign({}, st, forced ? { forceDone: G.force } : { last: now.day }, { at: Date.now(), sent }));
   await db.doc('settings/digest').set(enc(Object.assign({}, G, { lastSent: Date.now() })));
