@@ -24,3 +24,13 @@
 .rqitem.done .rqgot{color:#067647;font-weight:600}.rqitem.skip{opacity:.85}.rqthanks{background:#ecfdf3;border:1px solid #abefc6;color:#067647;border-radius:10px;padding:10px 12px;font-weight:600}
 .preqs{max-width:1100px;margin:12px auto 0;padding:0 14px}.preqcard{border:2px solid #fec84b}
 @media (prefers-color-scheme:dark){.rqfile2{background:#1f242c;border-color:#344054}.rqthanks{background:#053321;border-color:#085d3a;color:#75e0a7}}
+/* portal chat attachments */
+.patts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pattb{border:1px solid #d0d5dd;background:#fff;border-radius:8px;padding:4px 8px;font-size:13px;cursor:pointer;color:#175cd3;text-align:left}
+.pattb:hover{background:#f2f4f7}
+.pfiles{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.pfile{display:inline-flex;align-items:center;gap:4px;border:1px solid #d0d5dd;border-radius:999px;padding:2px 4px 2px 10px;font-size:13px;background:#f9fafb}
+.pfile button{border:0;background:transparent;cursor:pointer;color:#667085;font-size:13px}
+.pattadd{flex:0 0 auto;align-self:flex-end;cursor:pointer}
+.pchattop.pdrop{outline:2px dashed #2e90fa;outline-offset:2px}
+.ptin textarea{min-height:84px}

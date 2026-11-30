@@ -232,6 +232,7 @@ async function intakeOne(box, id, kind) {
 }
 async function importOne(box, id) {
   const md = await gmail(box, `messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To`);
+  if ((md.labelIds || []).includes('DRAFT')) return null; // a draft still being written (Gmail saves a copy every few seconds), not a sent email
   const hs = ((md.payload && md.payload.headers) || []).map(h => h.value).join(', ');
   const re = boxRe(box); const found = []; let mm;
   while ((mm = re.exec(hs))) found.push(mm[1].toLowerCase());
@@ -390,6 +391,46 @@ async function dealWritten(ev, col) {
 }
 exports.txPush = onDocumentWritten({ document: 'transactions/{id}', memory: '256MiB' }, ev => dealWritten(ev, 'transactions'));
 exports.arPush = onDocumentWritten({ document: 'archive/{id}', memory: '256MiB' }, ev => dealWritten(ev, 'archive'));
+
+/* ---------- team chat attachments go to Google Drive ----------
+   The app uploads a chat file in pieces to chatatt/. Once the message is saved, the server puts the file in a
+   "TC Desk chat files" folder in the team mailbox's Drive (the same drive.file access as the nightly backup),
+   shares it with the team's domain, saves the link on the message and deletes the pieces. If Drive isn't set up
+   yet, the file just stays in TC Desk as before. */
+async function chatFolder(tok) {
+  const ref = db.doc('srv/chatdrive'); const st = (await ref.get()).data() || {};
+  if (st.folderId) { try { const f = await drive(tok, `files/${st.folderId}?fields=id,trashed`); if (!f.trashed) return st.folderId; } catch (e) {} }
+  const f = await drive(tok, 'files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'TC Desk chat files', mimeType: 'application/vnd.google-apps.folder' }) });
+  await ref.set({ folderId: f.id, at: Date.now() }, { merge: true }); return f.id;
+}
+exports.chatDrive = onDocumentWritten({ document: 'chat/{id}', memory: '1GiB', timeoutSeconds: 300 }, async ev => {
+  const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
+  if (!a || a.up || !(a.atts || []).some(x => x && x.n > 0 && !x.drive && !x.driveErr)) return;
+  const cfg = await setting('sending'); const box = mailboxOf(cfg); if (!box) return;
+  let tok; try { tok = await mailToken(box, [DRIVE_SCOPE]); } catch (e) { console.warn('chat drive token', e.message); return; }
+  let folder; try { folder = await chatFolder(tok); } catch (e) { console.warn('chat drive folder', e.message); return; }
+  const dom = box.split('@')[1] || ''; const tx = a.txId && a.txId !== '__team' ? await txFor(a.txId) : null; const addr = ((tx && tx.f) || {}).address || '';
+  const done = {};
+  for (let i = 0; i < a.atts.length; i++) {
+    const at = a.atts[i]; if (!at || !(at.n > 0) || at.drive || at.driveErr) continue;
+    try {
+      let data = ''; for (let c = 0; c < at.n; c++) { const x = await db.doc(`chatatt/${ev.params.id}_${i}_${c}`).get(); if (x.exists) data += dec(x.data()).d || ''; }
+      if (!data) continue;
+      const name = (addr ? addr + ' · ' : '') + at.name; const bnd = 'tcd' + Date.now() + i;
+      const body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], description: `Sent in TC Desk chat by ${a.by || 'the team'}` })}\r\n--${bnd}\r\nContent-Type: ${at.type || 'application/octet-stream'}\r\n\r\n`), Buffer.from(data, 'base64'), Buffer.from(`\r\n--${bnd}--`)]);
+      const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
+      if (dom) { try { await drive(tok, `files/${up.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'domain', domain: dom, role: 'reader' }) }); } catch (e) { console.warn('chat drive share', e.message); } }
+      done[i] = { drive: { id: up.id, link: up.webViewLink || `https://drive.google.com/file/d/${up.id}/view` }, n: at.n };
+    } catch (e) { done[i] = { driveErr: String(e.message || e).slice(0, 200) }; }
+  }
+  if (!Object.keys(done).length) return;
+  const ref = ev.data.after.ref;
+  await db.runTransaction(async tr => { const s0 = await tr.get(ref); if (!s0.exists) return; const m = dec(s0.data());
+    (m.atts || []).forEach((x, i) => { if (done[i] && x) { if (done[i].drive) { x.drive = done[i].drive; } else x.driveErr = done[i].driveErr; } });
+    tr.set(ref, enc(m)); });
+  // the file now lives in Drive: remove the pieces from TC Desk
+  for (const [i, r] of Object.entries(done)) if (r.drive) for (let c = 0; c < r.n; c++) await db.doc(`chatatt/${ev.params.id}_${i}_${c}`).delete().catch(() => {});
+});
 
 /* ---------- test notification: the app writes pushtest/{id} with this device's token (or all:true for every device of the login) ---------- */
 exports.pushTest = onDocumentCreated({ document: 'pushtest/{id}', memory: '256MiB' }, async ev => {
@@ -561,6 +602,21 @@ async function eodDaily(cfg) {
   await db.doc('settings/eod').set(enc(Object.assign({}, G, { lastSent: Date.now(), lastCount: sent })));
 }
 
+/* Drafts used to get filed while being written (Gmail saves a new copy every few seconds). Each hour, any filed email
+   from the team mailbox in the last 3 days that is still a draft, or was replaced and no longer exists, is removed. */
+async function fmDraftSweep(cfg) {
+  const ref = db.doc('srv/fmsweep'); const st = (await ref.get()).data() || {}; if (Date.now() - (st.at || 0) < 60 * 60e3) return;
+  await ref.set({ at: Date.now() });
+  const box = mailboxOf(cfg); if (!box) return; let n = 0;
+  const snap = await db.collection('fmail').where('at', '>=', Date.now() - 3 * 864e5).get();
+  for (const d of snap.docs) {
+    const r = dec(d.data()); if (!r || r.del || !String(r.from || '').toLowerCase().includes(box)) continue;
+    let gone = false;
+    try { const m = await gmail(box, `messages/${d.id}?format=minimal`); gone = (m.labelIds || []).includes('DRAFT'); } catch (e) { gone = e.status === 404; }
+    if (gone) { await d.ref.set({ del: true, delWhy: 'draft' }, { merge: true }); n++; }
+  }
+  await ref.set({ at: Date.now(), removed: n });
+}
 async function notify(items) {
   if (!items.length) return;
   const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false && !(x.types && x.types['fmail'] === false));
@@ -630,6 +686,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await driveBackup(cfg); } catch (e) { console.error('backup', e.message); }
   try { await morningPush(); } catch (e) { console.error('morning push', e.message); }
   try { await eodDaily(cfg); } catch (e) { console.error('eod', e.message); }
+  try { await fmDraftSweep(cfg); } catch (e) { console.error('draft sweep', e.message); }
   try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
@@ -745,7 +802,7 @@ async function sdDaily(cfg) {
       const sgs = await setting('signature'); const sgv = String((q.sigBy && sgs.by && sgs.by[q.sigBy]) || sgs.text || '').trim();
       const tail = sgv ? '<p>Thank you,</p>' + (/<[a-z][\s\S]*>/i.test(sgv) ? sgv : esc2(sgv).replace(/\n/g, '<br>')) + '</div>' : (q.tail || '');
       const html = (q.head || '') + '<ul style="margin-top:4px">' + its.map(it => `<li style="margin:4px 0"><b>${esc2(it.name)}</b> <span style="color:#667085">(${esc2(it.word || q.word || 'sent')} ${esc2(it.sentS || it.sent || '')})</span>${it.note ? `<br><span style="color:#475467">${esc2(it.note).replace(/\n/g, '<br>')}</span>` : ''}</li>`).join('') + '</ul>' + tail;
-      const text = `${q.hi || 'Hello,'}\n\n${q.msg || ''}\n\n${q.addr || ''}:\n${its.map(it => '- ' + it.name + (it.note ? '\n  ' + it.note : '')).join('\n')}\n\nThank you`;
+      const text = `${q.hi == null ? 'Hello,\n\n' : q.hi ? q.hi + '\n\n' : ''}${q.msg || ''}\n\n${q.addr || ''}:\n${its.map(it => '- ' + it.name + (it.note ? '\n  ' + it.note : '')).join('\n')}\n\nThank you`;
       if (!splitList(q.to).length) throw new Error('No one to send it to');
       await sendOne({ to: q.to, cc: q.cc || '', subject: q.subject, html, text, files }, '', cfg);
       try { const oid = 'sd_' + d.id + '_' + Date.now(); await db.doc('outbox/' + oid).set(enc({ id: oid, txId: q.txId || String(d.id).replace(/_(oth|us)$/, ''), name: 'Document reminder', addr: q.addr || '', st: 'sent', sentAt: Date.now(), at: Date.now(), subject: q.subject || '', to: q.to || '', cc: q.cc || '', html, text, att: [], attNames: files.map(f => f.name), byName: 'Automatic', by: '', srv: true, logged: true, sd: true })); } catch (e) { console.error('sd log', e.message); }
@@ -788,7 +845,7 @@ exports.pchatIn = onDocumentCreated({ document: 'pchat/{id}', memory: '256MiB' }
   let addr = ''; const t = await db.doc('transactions/' + m.txId).get(); if (t.exists) addr = ((dec(t.data()).f) || {}).address || '';
   const res = await admin.messaging().sendEachForMulticast({
     tokens: docs.map(x => x.token), data: { tx: m.txId },
-    webpush: { notification: { title: '💬 ' + (m.by || m.email) + (addr ? ' · ' + addr : ''), body: String(m.text || '').slice(0, 180), icon: '/icon-192.png', tag: 'pc-' + m.id },
+    webpush: { notification: { title: '💬 ' + (m.by || m.email) + (addr ? ' · ' + addr : ''), body: (String(m.text || '') || ((m.atts || []).length ? '📎 ' + m.atts.map(a => a.name).join(', ') : '')).slice(0, 180), icon: '/icon-192.png', tag: 'pc-' + m.id },
       fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=pchat` } }
   });
   res.responses.forEach((r, i) => { const c = r.error && r.error.code; if (c && /registration-token-not-registered|invalid-registration-token/.test(c)) docs[i].ref.delete().catch(() => {}); });
@@ -899,6 +956,7 @@ async function chatToken(pid, txId, email) {
 }
 const escH = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 async function chatMail(m, ref) {
+  const mt = String(m.text || '') + ((m.atts || []).length ? (m.text ? '\n\n' : '') + '📎 ' + m.atts.map(a => a.name).join(', ') + ' (open the chat to download)' : '');
   const cfg = await setting('sending'); const box = mailboxOf(cfg); if (!box) throw new Error('No team mailbox is set');
   const p = await db.doc('portal/' + m.pid).get(); const pd = p.exists ? dec(p.data()) : null;
   const tx = await txFor(m.txId); const f = (tx && tx.f) || {};
@@ -910,8 +968,8 @@ async function chatMail(m, ref) {
   let link = APP_URL + '/';
   try { link = await admin.auth().generateSignInWithEmailLink(m.email, { url: APP_URL + '/?le=' + encodeURIComponent(m.email) + '&chat=' + encodeURIComponent(m.txId), handleCodeInApp: true }); } catch (e) { console.warn('chat link', e.message); }
   const how = replyTo ? 'Just reply to this email to answer, or open the chat:' : 'Open the chat to reply:';
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#101828;max-width:560px"><p>Hi ${escH(first)},</p><p>You have a new message about <b>${escH(addr)}</b> from ${escH(m.by || 'your TC team')}:</p><blockquote style="border-left:3px solid #d0d5dd;margin:0 0 14px;padding:4px 12px;color:#344054">${escH(m.text).replace(/\n/g, '<br>')}</blockquote><p>${how}</p><p><a href="${link}" style="display:inline-block;background:#101828;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none">Open chat</a></p><p style="color:#667085;font-size:12.5px">The button signs you in as ${escH(m.email)}. After the first time, this device stays signed in at app.derrick.club. <b>This link is just for you, so please don't forward this email or share the link.</b></p></div>`;
-  const text = `Hi ${first},\n\nYou have a new message about ${addr} from ${m.by || 'your TC team'}:\n\n${m.text}\n\n${replyTo ? 'Just reply to this email to answer, or open the chat:' : 'Open the chat to reply:'}\n${link}`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#101828;max-width:560px"><p>Hi ${escH(first)},</p><p>You have a new message about <b>${escH(addr)}</b> from ${escH(m.by || 'your TC team')}:</p><blockquote style="border-left:3px solid #d0d5dd;margin:0 0 14px;padding:4px 12px;color:#344054">${escH(mt).replace(/\n/g, '<br>')}</blockquote><p>${how}</p><p><a href="${link}" style="display:inline-block;background:#101828;color:#fff;padding:11px 20px;border-radius:8px;text-decoration:none">Open chat</a></p><p style="color:#667085;font-size:12.5px">The button signs you in as ${escH(m.email)}. After the first time, this device stays signed in at app.derrick.club. <b>This link is just for you, so please don't forward this email or share the link.</b></p></div>`;
+  const text = `Hi ${first},\n\nYou have a new message about ${addr} from ${m.by || 'your TC team'}:\n\n${mt}\n\n${replyTo ? 'Just reply to this email to answer, or open the chat:' : 'Open the chat to reply:'}\n${link}`;
   const from = 'TC Desk <' + addrOf(splitList(cfg.from)[0] || box) + '>';
   await sendOne({ from, to: m.email, subject: 'Message about ' + addr, html, text, replyTo, noCc: true }, '', cfg);
   await ref.set({ mailed: Date.now() }, { merge: true });

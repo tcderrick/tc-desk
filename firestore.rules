@@ -23,12 +23,29 @@ service cloud.firestore {
     match /pchat/{id} {
       allow read: if signedIn() && resource.data.email == em();
       allow create: if signedIn() && request.resource.data.email == em() && request.resource.data.from == 'client'
-        && request.resource.data.keys().hasOnly(['id', 'txId', 'email', 'pid', 'from', 'by', 'text', 'at'])
+        && request.resource.data.keys().hasOnly(['id', 'txId', 'email', 'pid', 'from', 'by', 'text', 'at', 'atts'])
+        && (!('atts' in request.resource.data) || (request.resource.data.atts is list && request.resource.data.atts.size() <= 10))
         && (!('by' in request.resource.data) || (request.resource.data.by is string && request.resource.data.by.size() <= 160))
         && request.resource.data.text is string && request.resource.data.text.size() < 4000
         && get(/databases/$(database)/documents/portal/$(request.resource.data.pid)).data.email == em()
         && get(/databases/$(database)/documents/portal/$(request.resource.data.pid)).data.txId == request.resource.data.txId
         && get(/databases/$(database)/documents/portal/$(request.resource.data.pid)).data.data.show.chat == true;
+    }
+    // Portal chat attachments: kept in pieces; each person reads and adds only pieces under their own email.
+    match /{path=**}/pchatatt/{id} {
+      allow read: if signedIn() && resource.data.email == em();
+    }
+    match /pchatatt/{id} {
+      allow create: if signedIn() && request.resource.data.email == em()
+        && request.resource.data.keys().hasOnly(['id', 'email', 'mid', 'd'])
+        && request.resource.data.mid is string && id.matches(request.resource.data.mid + '_.*')
+        && request.resource.data.d is string && request.resource.data.d.size() < 800000;
+    }
+    match /ws/{w}/pchatatt/{id} {
+      allow create: if signedIn() && request.resource.data.email == em()
+        && request.resource.data.keys().hasOnly(['id', 'email', 'mid', 'd'])
+        && request.resource.data.mid is string && id.matches(request.resource.data.mid + '_.*')
+        && request.resource.data.d is string && request.resource.data.d.size() < 800000;
     }
     // Sign-in link requests: a temporary guest asks the server to email a link (the server only sends to people who have access).
     match /linkreq/{id} {
@@ -117,7 +134,8 @@ service cloud.firestore {
     }
     match /ws/{w}/pchat/{id} {
       allow create: if signedIn() && request.resource.data.email == em() && request.resource.data.from == 'client'
-        && request.resource.data.keys().hasOnly(['id', 'txId', 'email', 'pid', 'from', 'by', 'text', 'at'])
+        && request.resource.data.keys().hasOnly(['id', 'txId', 'email', 'pid', 'from', 'by', 'text', 'at', 'atts'])
+        && (!('atts' in request.resource.data) || (request.resource.data.atts is list && request.resource.data.atts.size() <= 10))
         && (!('by' in request.resource.data) || (request.resource.data.by is string && request.resource.data.by.size() <= 160))
         && request.resource.data.text is string && request.resource.data.text.size() < 4000
         && get(/databases/$(database)/documents/ws/$(w)/portal/$(request.resource.data.pid)).data.email == em()

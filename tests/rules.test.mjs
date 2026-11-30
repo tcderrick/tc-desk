@@ -128,6 +128,11 @@ await no('outsider cannot read the activity log', getDoc(doc(x, 'act', 'a1')));
 await no('member cannot change end of day settings', setDoc(doc(t, 'settings', 'eod'), { on: true }));
 await ok('member asks for a fresh end of day build', setDoc(doc(t, 'settings', 'eodnow'), { at: 1, day: '2026-11-30' }));
 await ok('member sends a test notification', setDoc(doc(t, 'pushtest', 'pt1'), { email: 'x', at: 1 }));
+// portal chat attachments
+await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'pchatatt', 'mOther_0_0'), { id: 'mOther_0_0', email: 'someone@else.com', mid: 'mOther', d: 'x' }); });
+await no('client cannot read someone else\'s portal file', getDoc(doc(b, 'pchatatt', 'mOther_0_0')));
+await no('client cannot add a portal file under another email', setDoc(doc(b, 'pchatatt', 'm9_0_0'), { id: 'm9_0_0', email: 'someone@else.com', mid: 'm9', d: 'x' }));
+await ok('teammate reads portal files', getDoc(doc(t, 'pchatatt', 'mOther_0_0')));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

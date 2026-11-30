@@ -438,9 +438,23 @@ async function start(user) {
       document.title = 'Your transaction';
       $('#app').innerHTML = ''; userChip(email);
       let msgs = [];
-      const send = async (d, text) => { const id = Math.random().toString(36).slice(2) + Date.now().toString(36); const m = { id, txId: d.txId, email, pid: d.id, from: 'client', by: d.name || email, text: String(text).slice(0, 3900), at: Date.now() }; msgs = msgs.concat([m]); view && view.update(null, { msgs }); await setDoc(doc(fs, (d._base || '') + 'pchat', id), m); };
+      // Files go up in pieces to pchatatt first (up to 50 MB each), then the message is saved with the list of files.
+      const b64of = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); });
+      const send = async (d, text, files) => { const id = Math.random().toString(36).slice(2) + Date.now().toString(36); const F = (files || []).slice(0, 10);
+        const m = { id, txId: d.txId, email, pid: d.id, from: 'client', by: d.name || email, text: String(text || '').slice(0, 3900), at: Date.now() };
+        if (F.length) m.atts = F.map(f => ({ name: String(f.name).slice(0, 200), type: f.type || '', size: f.size, n: 0 }));
+        msgs = msgs.concat([Object.assign({}, m, F.length ? { up: 1 } : {})]); view && view.update(null, { msgs });
+        for (let i = 0; i < F.length; i++) { const data = await b64of(F[i]); const CH = 700000; const n = Math.max(1, Math.ceil(data.length / CH));
+          for (let c = 0; c < n; c++) { const pid = `${id}_${i}_${c}`; await setDoc(doc(fs, (d._base || '') + 'pchatatt', pid), { id: pid, email, mid: id, d: data.slice(c * CH, (c + 1) * CH) }); }
+          m.atts[i].n = n; }
+        await setDoc(doc(fs, (d._base || '') + 'pchat', id), m); };
+      const getAtt = async (d, m, i) => { const a = (m.atts || [])[i]; if (!a || !a.n) throw new Error('missing'); let data = '';
+        for (let c = 0; c < a.n; c++) { const x = await getDoc(doc(fs, (d._base || '') + 'pchatatt', `${m.id}_${i}_${c}`)); if (x.exists()) data += x.data().d || ''; }
+        const bin = atob(data); const u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+        const url = URL.createObjectURL(new Blob([u8], { type: a.type || 'application/octet-stream' }));
+        const l = document.createElement('a'); l.href = url; l.download = a.name || 'file'; if (/^image\/|pdf$/.test(a.type || '')) { l.target = '_blank'; l.removeAttribute('download'); } document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
       if (!window.tcdPortal) await new Promise(res => { const sc = document.createElement('script'); sc.src = '/portalview.js?v=' + (window.TCD_BUILD || ''); sc.onload = res; sc.onerror = res; document.body.appendChild(sc); });
-      const view = window.tcdPortal ? window.tcdPortal($('#app'), docs, email, { msgs, send }) : null;
+      const view = window.tcdPortal ? window.tcdPortal($('#app'), docs, email, { msgs, send, getAtt }) : null;
       if (!view) $('#app').textContent = 'Please reload the page.';
       onSnapshot(query(collectionGroup(fs, 'portal'), where('email', '==', email)), sn => { docs = pdocs(sn); view && view.update(docs); }, e => console.warn('portal live', e));
       onSnapshot(query(collectionGroup(fs, 'pchat'), where('email', '==', email)), sn => { msgs = sn.docs.map(d => dec(d.data())); view && view.update(null, { msgs }); }, e => console.warn('pchat live', e));
