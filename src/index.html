@@ -615,6 +615,8 @@ header.top nav button{white-space:nowrap}
 @media (min-width:900px){.fcrow{grid-template-columns:22px minmax(0,1fr) 290px 34px;grid-template-areas:"c n m e"}.fcrow .fcmeta{justify-content:flex-end}}
 #modal .mbox{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}@media (max-width:640px){#modal .mbox{max-height:85dvh!important;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}}
 body:has(#modal:not(.hidden)) .uchip,body:has(#modal:not(.hidden)) .mininav{display:none!important}
+@media (min-width:821px){.pwide .pshell{position:sticky;top:8px;height:calc(100dvh - 16px);align-items:stretch}.pwide .pshell>.pside{position:static;max-height:none;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain}.pwide .pshell>:not(.pside){height:100%;overflow:auto;overscroll-behavior:contain;padding-right:4px;box-sizing:border-box}}
+.sdword{font:inherit;font-size:12px;font-weight:600;border:1px solid var(--line);background:transparent;color:inherit;border-radius:999px;padding:1px 8px;cursor:pointer}.sdword:hover{border-color:#84caff}.sdattb{cursor:pointer}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}

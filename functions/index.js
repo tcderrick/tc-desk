@@ -578,7 +578,7 @@ async function sdDaily(cfg) {
       const esc2 = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const sgs = await setting('signature'); const sgv = String((q.sigBy && sgs.by && sgs.by[q.sigBy]) || sgs.text || '').trim();
       const tail = sgv ? '<p>Thank you,</p>' + (/<[a-z][\s\S]*>/i.test(sgv) ? sgv : esc2(sgv).replace(/\n/g, '<br>')) + '</div>' : (q.tail || '');
-      const html = (q.head || '') + '<ul style="margin-top:4px">' + its.map(it => `<li style="margin:4px 0"><b>${esc2(it.name)}</b> <span style="color:#667085">(${esc2(q.word || 'sent')} ${esc2(it.sentS || it.sent || '')})</span></li>`).join('') + '</ul>' + tail;
+      const html = (q.head || '') + '<ul style="margin-top:4px">' + its.map(it => `<li style="margin:4px 0"><b>${esc2(it.name)}</b> <span style="color:#667085">(${esc2(it.word || q.word || 'sent')} ${esc2(it.sentS || it.sent || '')})</span></li>`).join('') + '</ul>' + tail;
       const text = `${q.hi || 'Hello,'}\n\n${q.msg || ''}\n\n${q.addr || ''}:\n${its.map(it => '- ' + it.name).join('\n')}\n\nThank you`;
       if (!splitList(q.to).length) throw new Error('No one to send it to');
       await sendOne({ to: q.to, cc: q.cc || '', subject: q.subject, html, text, files }, '', cfg);
