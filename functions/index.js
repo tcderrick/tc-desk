@@ -308,9 +308,77 @@ exports.txPush = onDocumentWritten({ document: 'transactions/{id}', memory: '256
   const had = new Set((b.dsign || []).map(d => d.id)); const fresh = (a.dsign || []).filter(d => d && d.id && !had.has(d.id) && Date.now() - (d.at || 0) < 10 * 60e3);
   for (const d of fresh) {
     const docs = (await pushDocs('dsign')).filter(x => notMe(x, d.by)); if (!docs.length) return;
-    await pushSend(docs, { tx: id }, { title: '🖊️ New DocuSign envelope' + (d.by ? ' · ' + d.by : ''), body: `${d.name || 'Envelope'} · ${f.address || 'a file'}${d.st === 'ready' ? ' · ready to send' : d.note ? ' · waiting on ' + d.note : ''}`.slice(0, 180), tag: 'ds-' + d.id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=docs`);
+    await pushSend(docs, { tx: id }, { title: '🖊️ New DocuSign envelope' + (d.by ? ' · ' + d.by : ''), body: `${d.name || 'Envelope'} · ${f.address || 'a file'}${d.st === 'ready' ? ' · ready to send' : d.note ? ' · waiting on ' + d.note : ''}`.slice(0, 180), tag: 'ds-' + d.id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=sdocs`);
   }
 });
+
+/* ---------- agent requests: answers come in from the link page (areqans), and skipped questions are asked again ---------- */
+const fmtD = d => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? String(d || '') : x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+exports.reqAns = onDocumentCreated({ document: 'areqans/{id}', memory: '512MiB', timeoutSeconds: 120 }, async ev => {
+  const a = ev.data && dec(ev.data.data()); if (!a) return;
+  try {
+    const tok = String(a.tok || ''); const pubRef = db.doc('areqpub/' + tok); const ps = await pubRef.get(); if (!ps.exists) return;
+    const pub = dec(ps.data()); const reqRef = db.doc('areq/' + pub.rid); const rs = await reqRef.get(); const R = rs.exists ? dec(rs.data()) : null; if (!R) return;
+    const now = Date.now(); const byTx = {};
+    for (const it of (a.items || []).slice(0, 200)) {
+      const ri = (R.items || []).find(x => x.id === it.id); const pi = (pub.items || []).find(x => x.id === it.id); if (!ri || !pi || ri.st === 'canceled') continue;
+      if (it.st === 'skipped') {
+        const until = /^\d{4}-\d{2}-\d{2}$/.test(it.skipUntil || '') ? it.skipUntil : new Date(now + 864e5).toISOString().slice(0, 10);
+        Object.assign(ri, { st: 'skipped', skipUntil: until, skippedAt: now }); Object.assign(pi, { st: 'skipped', skipUntil: until });
+        (byTx[ri.txId] = byTx[ri.txId] || []).push({ ri, skip: true });
+      } else if (it.st === 'answered') {
+        const files = (it.files || []).filter(f => f && String(f.key || '').startsWith(tok + '_')).slice(0, 10).map(f => ({ key: f.key, name: String(f.name || 'file').slice(0, 120), type: String(f.type || ''), size: +f.size || 0, n: Math.min(40, +f.n || 1) }));
+        const ans = Array.isArray(it.ans) ? it.ans.map(x => String(x).slice(0, 300)).slice(0, 30) : String(it.ans == null ? '' : it.ans).slice(0, 5000);
+        const note = String(it.note || '').slice(0, 2000);
+        Object.assign(ri, { st: 'answered', ans, note, files: (ri.files || []).concat(files), answeredAt: now }); delete ri.skipUntil;
+        Object.assign(pi, { st: 'answered', ans, note, files: (pi.files || []).concat(files.map(f => ({ name: f.name }))) }); delete pi.skipUntil;
+        (byTx[ri.txId] = byTx[ri.txId] || []).push({ ri, files });
+      }
+    }
+    R.st = (R.items || []).every(x => x.st === 'answered' || x.st === 'canceled') ? 'done' : 'open'; R.upd = now; pub.upd = now;
+    await reqRef.set(enc(clean(R))); await pubRef.set(enc(clean(pub)));
+    // Post what came in on each deal's team chat (this also sends the chat notification).
+    for (const txId of Object.keys(byTx)) {
+      if (!txId) continue;
+      const cid = 'rq_' + ev.params.id + '_' + txId.slice(0, 20); const atts = [];
+      const lines = byTx[txId].map(({ ri, skip }) => {
+        if (skip) return `⏭ ${ri.q}\n   Skipped. Ask again ${fmtD(ri.skipUntil)}`;
+        const ans = Array.isArray(ri.ans) ? ri.ans.join(', ') : String(ri.ans || '');
+        return `❓ ${ri.q}\n   ${ri.type === 'file' ? '📎 ' + (ri.files || []).map(f => f.name).join(', ') : ans || '(no answer)'}${ri.note ? '\n   Note: ' + ri.note : ''}`;
+      });
+      for (const { files } of byTx[txId]) for (const f of (files || [])) {
+        const k = atts.length;
+        try { for (let c = 0; c < f.n; c++) { const d = await db.doc(`reqatt/${f.key}_${c}`).get(); await db.doc(`chatatt/${cid}_${k}_${c}`).set({ id: `${cid}_${k}_${c}`, d: (d.data() || {}).d || '' }); } atts.push({ name: f.name, type: f.type, size: f.size, n: f.n }); } catch (e) { console.error('req att', e.message); }
+      }
+      await db.doc('chat/' + cid).set(enc({ id: cid, txId, by: '📝 ' + (R.name || R.email), byLogin: '', text: `${R.name || R.email} answered your questions:\n\n` + lines.join('\n\n'), at: now, createdAt: now, updatedAt: now, atts, req: R.id }));
+    }
+  } catch (e) { console.error('reqAns', e.message); }
+  finally { try { await ev.data.ref.delete(); } catch (e) {} }
+});
+function reqMail(R, link, intro) {
+  const open = (R.items || []).filter(x => x.st === 'open'); const groups = {};
+  open.forEach(x => { (groups[x.addr || 'Your file'] = groups[x.addr || 'Your file'] || []).push(x); });
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#101828;max-width:600px"><p>Hi ${escH(String(R.name || '').split(/\s+/)[0] || 'there')},</p><p>${escH(intro)}</p>${Object.keys(groups).map(a => `<p style="margin:14px 0 4px"><b>${escH(a)}</b></p><ul style="margin:0;padding-left:18px">${groups[a].map(x => `<li style="margin:3px 0">${escH(x.q)}</li>`).join('')}</ul>`).join('')}<p style="margin:20px 0"><a href="${link}" style="display:inline-block;background:#101828;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Answer now</a></p><p style="color:#667085;font-size:13px">No sign-in needed. You can answer some now and skip the rest; we'll ask again when you choose.</p></div>`;
+  const text = `Hi,\n\n${intro}\n\n` + Object.keys(groups).map(a => a + ':\n' + groups[a].map(x => '- ' + x.q).join('\n')).join('\n\n') + `\n\nAnswer here (no sign-in needed): ${link}`;
+  return { html, text, n: open.length };
+}
+async function reqRemind(cfg) {
+  const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
+  const BH = await setting('bizhours'); const bd = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
+  if (now.hour < 8 || !bd.includes(wdN) || (BH.hol || []).includes(now.day)) return;
+  const st = db.doc('srv/reqrem'); if (((await st.get()).data() || {}).last === now.day) return;
+  await st.set({ last: now.day, at: Date.now() });
+  const box = mailboxOf(cfg); if (!box) return;
+  const all = (await db.collection('areq').get()).docs.map(d => dec(d.data())).filter(R => R && R.st !== 'done' && R.st !== 'canceled' && R.tok && R.email);
+  for (const R of all) {
+    const due = (R.items || []).filter(x => x.st === 'skipped' && x.skipUntil && x.skipUntil <= now.day); if (!due.length) continue;
+    due.forEach(x => { x.st = 'open'; delete x.skipUntil; x.reasked = (x.reasked || 0) + 1; });
+    const pr = db.doc('areqpub/' + R.tok); const ps = await pr.get(); if (ps.exists) { const pub = dec(ps.data()); (pub.items || []).forEach(p => { if (due.some(x => x.id === p.id)) { p.st = 'open'; delete p.skipUntil; } }); await pr.set(enc(clean(pub))); }
+    R.lastRemind = Date.now(); await db.doc('areq/' + R.id).set(enc(clean(R)));
+    const M = reqMail(R, `${APP_URL}/?r=${R.tok}`, `Following up on ${due.length === 1 ? 'a question' : 'some questions'} you asked us to check back on:`);
+    try { await sendOne({ to: R.email, subject: `Following up: ${M.n} question${M.n === 1 ? '' : 's'} from your TC`, html: M.html, text: M.text, noCc: true }, '', cfg); } catch (e) { console.error('req remind mail', e.message); }
+  }
+}
 
 // Morning count on each person's phone: overdue and due today (business days, at the morning summary hour).
 async function morningPush() {
@@ -396,6 +464,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await digestDaily(cfg); p.dgErr = ''; } catch (e) { p.dgErr = e.message; }
   try { await driveBackup(cfg); } catch (e) { console.error('backup', e.message); }
   try { await morningPush(); } catch (e) { console.error('morning push', e.message); }
+  try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);

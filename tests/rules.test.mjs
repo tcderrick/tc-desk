@@ -97,6 +97,18 @@ await ok('member can still save the morning summary data', setDoc(doc(t, 'settin
 await ok('member can still save their signature', setDoc(doc(t, 'settings', 'signature'), { text: 'x' }));
 await ok('member can read team settings', getDoc(doc(t, 'settings', 'bizhours')));
 await ok('admin changes business days', setDoc(doc(as('tc@derrick.club'), 'settings', 'bizhours'), { days: [1, 2] }));
+// agent requests by link
+await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'areqpub', 'tok123abc'), { tok: 'tok123abc', email: B, items: [] }); });
+await ok('guest opens a request by its link', getDoc(doc(g, 'areqpub', 'tok123abc')));
+await ok('guest hands in answers', setDoc(doc(g, 'areqans', 'a1'), { tok: 'tok123abc', items: [], at: 1, uid: 'anon1' }));
+await no('guest cannot answer a request that does not exist', setDoc(doc(g, 'areqans', 'a2'), { tok: 'nope', items: [], at: 1 }));
+await ok('guest uploads a file for the request', setDoc(doc(g, 'reqatt', 'tok123abc_k1_0'), { tok: 'tok123abc', d: 'abc', id: 'tok123abc_k1_0' }));
+await no('guest cannot upload under another request', setDoc(doc(g, 'reqatt', 'other_k1_0'), { tok: 'tok123abc', d: 'abc', id: 'other_k1_0' }));
+await no('guest cannot read uploaded files', getDoc(doc(g, 'reqatt', 'tok123abc_k1_0')));
+await no('guest cannot list requests', getDocs(collection(g, 'areqpub')));
+await ok('agent lists their own requests', getDocs(query(collection(b, 'areqpub'), where('email', '==', B))));
+await no('agent cannot list someone else\'s requests', getDocs(query(collection(c, 'areqpub'), where('email', '==', B))));
+await no('member cannot change question templates', setDoc(doc(t, 'settings', 'reqtpl'), { qs: [] }));
 // private analytics
 const adm = as('tc@derrick.club');
 await ok('admin saves an expense', setDoc(doc(adm, 'fin', 'exp_1'), { kind: 'exp', amount: 10 }));

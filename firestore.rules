@@ -46,6 +46,24 @@ service cloud.firestore {
     match /otpres/{id} {
       allow get: if request.auth != null && (resource == null || resource.data.uid == request.auth.uid);
     }
+    // Agent requests: the link in the email carries an unguessable token. Anyone with it (signed in or a temporary guest)
+    // can read that one request and hand in answers and files for it; the server applies them.
+    match /areqpub/{tok} {
+      allow get: if request.auth != null;
+      allow list: if signedIn() && resource.data.email == em();
+    }
+    match /areqans/{id} {
+      allow create: if request.auth != null && request.resource.data.tok is string
+        && exists(/databases/$(database)/documents/areqpub/$(request.resource.data.tok))
+        && request.resource.data.keys().hasOnly(['tok', 'items', 'at', 'uid']);
+    }
+    match /reqatt/{id} {
+      allow create: if request.auth != null && request.resource.data.tok is string
+        && id.matches(request.resource.data.tok + '_.*')
+        && exists(/databases/$(database)/documents/areqpub/$(request.resource.data.tok))
+        && request.resource.data.d is string && request.resource.data.d.size() < 800000
+        && request.resource.data.keys().hasOnly(['tok', 'd', 'id']);
+    }
     // Derrick's private Analytics: earnings, expenses and check photos. Only the admin login can read or write them.
     match /fin/{id} { allow read, write: if isAdmin(); }
     match /finatt/{id} { allow read, write: if isAdmin(); }
@@ -113,7 +131,7 @@ service cloud.firestore {
       allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
       allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam()
         && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin())
-        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup']) || isTAdmin());
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup', 'fieldcfg', 'reqtpl']) || isTAdmin());
     }
   }
 }

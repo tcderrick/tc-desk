@@ -445,6 +445,13 @@ async function start(user) {
       onSnapshot(query(collectionGroup(fs, 'portal'), where('email', '==', email)), sn => { docs = pdocs(sn); view && view.update(docs); }, e => console.warn('portal live', e));
       onSnapshot(query(collectionGroup(fs, 'pchat'), where('email', '==', email)), sn => { msgs = sn.docs.map(d => dec(d.data())); view && view.update(null, { msgs }); }, e => console.warn('pchat live', e));
       try { await setDoc(doc(fs, 'portalseen', email), { email, at: Date.now() }); } catch (e) {}
+      // Questions from the TC waiting on this person: a card above their files with a link to answer.
+      onSnapshot(query(collection(fs, 'areqpub'), where('email', '==', email)), sn => {
+        const L = sn.docs.map(d => dec(d.data())).map(r => ({ r, n: (r.items || []).filter(x => x.st === 'open').length, s: (r.items || []).filter(x => x.st === 'skipped').length })).filter(x => x.n || x.s);
+        let box = document.getElementById('preqs'); if (!L.length) { if (box) box.remove(); return; }
+        if (!box) { box = document.createElement('div'); box.id = 'preqs'; box.className = 'preqs'; $('#app').parentNode.insertBefore(box, $('#app')); }
+        box.innerHTML = `<div class="pcard preqcard"><h3>❓ Questions from your TC</h3>${L.map(x => `<div class="row between" style="gap:10px;margin-top:8px;flex-wrap:wrap"><div>${x.n ? `<b>${x.n} question${x.n === 1 ? '' : 's'}</b> waiting` : ''}${x.s ? `${x.n ? ' · ' : ''}${x.s} skipped for later` : ''}<div class="mut small">${esc([...new Set((x.r.items || []).map(i => i.addr))].join(', '))}</div></div><a class="btn pri sm" href="/?r=${encodeURIComponent(x.r.tok)}">Answer</a></div>`).join('')}</div>`;
+      }, e => console.warn('requests', e));
       return;
     }
   } else syncLogins();
@@ -517,8 +524,89 @@ function boot(user, email, admin) {
   const sc = document.createElement('script'); sc.src = '/app.js?v=' + (window.TCD_BUILD || ''); document.body.appendChild(sc);
 }
 
-finishEmailLink().finally(() => {
-  onAuthStateChanged(auth, u => { if (u && u.isAnonymous) return; if (u) start(u); else if (!started && !linkBusy) loginScreen(); });
+/* ---------- answer page for agent requests: /?r=<token>, no sign-in needed (a temporary guest is used) ---------- */
+const RQTYPE = { text: 'Short answer', long: 'Long answer', yesno: 'Yes / No', choice: 'Pick one', multi: 'Pick any', date: 'Date', file: 'Document upload' };
+async function answerPage(tok) {
+  document.title = 'Questions from your TC';
+  const shellQ = h => { $('#app').innerHTML = `<div class="rqpage"><div class="brand big"><img src="/favicon.svg" width="26" height="26" alt="">TC Desk</div>${h}</div>`; };
+  shellQ('<p class="mut">Loading your questions…</p>');
+  try { await auth.authStateReady(); } catch (e) {}
+  try { if (!auth.currentUser) await signInAnonymously(auth); } catch (e) { shellQ('<p>We couldn\'t open this page. Please try again in a minute.</p>'); return; }
+  let P = null, edit = {}, sent = false, busy = false;
+  const iso = d => d.toISOString().slice(0, 10);
+  const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+  const fmtD = d => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? String(d || '') : x.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); };
+  const input = it => {
+    const nm = 'a_' + it.id, cur = it.ans;
+    if (it.type === 'long') return `<textarea name="${nm}" rows="3">${esc(cur || '')}</textarea>`;
+    if (it.type === 'yesno') return `<div class="rqopts">${['Yes', 'No'].map(o => `<label><input type="radio" name="${nm}" value="${o}" ${cur === o ? 'checked' : ''}> ${o}</label>`).join('')}</div>`;
+    if (it.type === 'choice') return `<div class="rqopts">${(it.opts || []).map(o => `<label><input type="radio" name="${nm}" value="${esc(o)}" ${cur === o ? 'checked' : ''}> ${esc(o)}</label>`).join('')}</div>`;
+    if (it.type === 'multi') return `<div class="rqopts">${(it.opts || []).map(o => `<label><input type="checkbox" name="${nm}" value="${esc(o)}" ${(Array.isArray(cur) ? cur : []).includes(o) ? 'checked' : ''}> ${esc(o)}</label>`).join('')}</div>`;
+    if (it.type === 'date') return `<input type="date" name="${nm}" value="${esc(cur || '')}">`;
+    if (it.type === 'file') return `<input type="file" name="${nm}" multiple accept="image/*,application/pdf,.doc,.docx">`;
+    return `<input name="${nm}" value="${esc(cur || '')}">`;
+  };
+  const card = it => {
+    const open = it.st === 'open' || edit[it.id];
+    const head = `<div class="rqq2"><b>${esc(it.q)}</b>${it.help ? `<div class="mut small">${esc(it.help)}</div>` : ''}</div>`;
+    if (!open) {
+      if (it.st === 'answered') return `<div class="rqitem done">${head}<div class="rqgot">✓ ${it.type === 'file' ? esc((it.files || []).map(f => f.name).join(', ') || 'Sent') : esc(Array.isArray(it.ans) ? it.ans.join(', ') : String(it.ans || ''))}${it.note ? `<div class="mut small">${esc(it.note)}</div>` : ''}</div><button type="button" class="linkbtn" data-ed="${it.id}">${it.type === 'file' ? 'Add more' : 'Change answer'}</button></div>`;
+      if (it.st === 'skipped') return `<div class="rqitem skip">${head}<div class="mut">Skipped. We'll ask again ${esc(fmtD(it.skipUntil))}.</div><button type="button" class="linkbtn" data-ed="${it.id}">Answer now</button></div>`;
+      return '';
+    }
+    return `<div class="rqitem" data-it="${it.id}">${head}${input(it)}${it.cbox ? `<textarea name="n_${it.id}" rows="2" placeholder="Anything to add? (optional)" style="margin-top:6px">${esc(typeof it.note === 'string' ? it.note : '')}</textarea>` : ''}
+      <div class="rqskip"><label><input type="checkbox" name="s_${it.id}"> Skip for now</label><select name="w_${it.id}"><option value="${plus(1)}">Ask me tomorrow</option><option value="${plus(3)}">Ask me in 3 days</option><option value="${plus(7)}" selected>Ask me next week</option><option value="${plus(14)}">Ask me in 2 weeks</option><option value="pick">Pick a date…</option></select><input type="date" name="d_${it.id}" min="${plus(1)}" style="display:none"></div></div>`;
+  };
+  const draw = () => {
+    if (!P) { shellQ('<h2>This link isn\'t active</h2><p class="mut">It may have been replaced by a newer email. Reach out to your transaction coordinator if you still have questions.</p>'); return; }
+    const groups = {}; (P.items || []).forEach(it => { (groups[it.addr || 'Your file'] = groups[it.addr || 'Your file'] || []).push(it); });
+    const nOpen = (P.items || []).filter(it => it.st === 'open' || edit[it.id]).length;
+    shellQ(`<h2 style="margin:6px 0 2px">Questions from ${esc(P.from || 'your TC')}</h2><p class="mut" style="margin:0 0 14px">For ${esc(P.name || P.email)}. Answer what you can and skip the rest; we'll ask again on the day you pick.</p>
+      ${sent ? '<div class="rqthanks">Thanks! Your answers were sent.</div>' : ''}
+      <form id="rqForm">${Object.keys(groups).map(a => `<div class="rqfile2"><div class="rqaddr2">🏠 ${esc(a)}</div>${groups[a].map(card).join('')}</div>`).join('')}
+      ${nOpen ? `<button class="btn pri lbtn" type="submit" id="rqGo">Send answers</button>` : '<p class="mut" style="text-align:center">All caught up. Nothing waiting on you.</p>'}</form>`);
+    const f = $('#rqForm'); if (!f) return;
+    f.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { edit[b.dataset.ed] = 1; draw(); });
+    f.querySelectorAll('select[name^="w_"]').forEach(s => s.onchange = () => { const d = f.querySelector(`[name="d_${s.name.slice(2)}"]`); d.style.display = s.value === 'pick' ? '' : 'none'; const c = f.querySelector(`[name="s_${s.name.slice(2)}"]`); if (c) c.checked = true; });
+    f.onsubmit = async ev => { ev.preventDefault(); if (busy) return; busy = true; const go = $('#rqGo'); if (go) { go.disabled = true; go.textContent = 'Sending…'; }
+      try {
+        const out = [];
+        for (const it of P.items) {
+          if (!(it.st === 'open' || edit[it.id])) continue;
+          const skip = f.querySelector(`[name="s_${it.id}"]`); const w = f.querySelector(`[name="w_${it.id}"]`); const dd = f.querySelector(`[name="d_${it.id}"]`);
+          const nt = f.querySelector(`[name="n_${it.id}"]`); const note = nt ? nt.value.trim() : '';
+          let ans = null, files = [];
+          if (it.type === 'multi') ans = [...f.querySelectorAll(`[name="a_${it.id}"]:checked`)].map(x => x.value);
+          else if (['yesno', 'choice'].includes(it.type)) { const x = f.querySelector(`[name="a_${it.id}"]:checked`); ans = x ? x.value : ''; }
+          else if (it.type === 'file') {
+            const inp = f.querySelector(`[name="a_${it.id}"]`);
+            for (const fl of [...(inp && inp.files || [])].slice(0, 10)) {
+              if (fl.size > 20 * 1048576) { alert(fl.name + ' is over 20 MB. Please email it instead.'); continue; }
+              if (go) go.textContent = 'Uploading ' + fl.name + '…';
+              const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).replace(/^data:[^,]*,/, '')); fr.readAsDataURL(fl); });
+              const key = tok + '_' + Math.random().toString(36).slice(2, 10); const n = Math.max(1, Math.ceil(b64.length / 700000));
+              for (let c = 0; c < n; c++) await setDoc(doc(fs, 'reqatt', key + '_' + c), { tok, id: key + '_' + c, d: b64.slice(c * 700000, (c + 1) * 700000) });
+              files.push({ key, name: fl.name, type: fl.type || '', size: fl.size, n });
+            }
+          } else { const x = f.querySelector(`[name="a_${it.id}"]`); ans = x ? x.value.trim() : ''; }
+          const has = Array.isArray(ans) ? ans.length : it.type === 'file' ? files.length : !!ans;
+          if (skip && skip.checked && !has) { let until = w ? w.value : plus(7); if (until === 'pick') until = (dd && dd.value) || plus(7); out.push({ id: it.id, st: 'skipped', skipUntil: until }); }
+          else if (has || note) out.push({ id: it.id, st: 'answered', ans: ans == null ? '' : ans, note, files });
+        }
+        if (!out.length) { alert('Answer at least one question, or tick "Skip for now".'); busy = false; if (go) { go.disabled = false; go.textContent = 'Send answers'; } return; }
+        await setDoc(doc(fs, 'areqans', rid()), { tok, items: out, at: Date.now(), uid: auth.currentUser ? auth.currentUser.uid : '' });
+        // Show the result right away; the server confirms in a few seconds.
+        out.forEach(o => { const it = P.items.find(x => x.id === o.id); if (!it) return; Object.assign(it, o.st === 'skipped' ? { st: 'skipped', skipUntil: o.skipUntil } : { st: 'answered', ans: o.ans, note: o.note, files: (it.files || []).concat(o.files.map(x => ({ name: x.name }))) }); delete edit[o.id]; });
+        sent = true; busy = false; draw(); window.scrollTo(0, 0);
+      } catch (e) { busy = false; alert('Could not send: ' + (e.code || e.message)); if (go) { go.disabled = false; go.textContent = 'Send answers'; } }
+    };
+  };
+  onSnapshot(doc(fs, 'areqpub', tok), s => { const fresh = s.exists() ? dec(s.data()) : null; const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.closest('#rqForm'); P = fresh; if (!typing && !busy) draw(); }, () => { P = null; draw(); });
+}
+const RQ_TOK = new URLSearchParams(location.search).get('r');
+if (RQ_TOK && /^[a-z0-9]{12,40}$/.test(RQ_TOK)) answerPage(RQ_TOK);
+else finishEmailLink().finally(() => {
+  onAuthStateChanged(auth, u => { if (u && u.isAnonymous) { if (!linkBusy) signOut(auth).catch(() => {}); return; } if (u) start(u); else if (!started && !linkBusy) loginScreen(); });
 });
 
 
