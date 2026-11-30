@@ -129,9 +129,9 @@ service cloud.firestore {
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
       allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
-      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam()
+      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
         && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin())
-        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup', 'fieldcfg', 'reqtpl']) || isTAdmin());
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup', 'fieldcfg', 'reqtpl', 'eod']) || isTAdmin());
     }
   }
 }

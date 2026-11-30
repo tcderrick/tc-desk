@@ -612,7 +612,10 @@ else finishEmailLink().finally(() => {
 
 /* ---------- push notifications (Firebase Cloud Messaging) ---------- */
 let msgInst = null, pushOK = false;
-msgSupported().then(ok => { pushOK = ok && 'Notification' in window && 'serviceWorker' in navigator; if (pushOK) { try { msgInst = getMessaging(fbApp); onMessage(msgInst, p => { const n = (p && p.notification) || {}; const t = window.toast || (x => console.log(x)); try { t((n.title ? n.title + ': ' : '') + (n.body || 'New email')) } catch (e) {} }) } catch (e) { pushOK = false } } }).catch(() => {});
+msgSupported().then(ok => { pushOK = ok && 'Notification' in window && 'serviceWorker' in navigator; if (pushOK) { try { msgInst = getMessaging(fbApp); onMessage(msgInst, p => { const n = (p && p.notification) || {};
+        // With TC Desk open but in a background tab or another window, show a real notification; the in-app toast alone goes unseen.
+        if (document.visibilityState !== 'visible') { const link = (p && p.fcmOptions && p.fcmOptions.link) || '/'; navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js').then(reg => reg && reg.showNotification(n.title || 'TC Desk', { body: n.body || '', icon: n.icon || '/icon-192.png', tag: n.tag, data: { link } })).catch(() => {}); return; }
+        const t = window.toast || (x => console.log(x)); try { t((n.title ? n.title + ': ' : '') + (n.body || 'New email')) } catch (e) {} }) } catch (e) { pushOK = false } } }).catch(() => {});
 const tokHash = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return 'p' + (h >>> 0).toString(36) + t.length.toString(36) };
 window.tcdPush = {
   get supported() { return pushOK },
@@ -623,7 +626,7 @@ window.tcdPush = {
     const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
     const token = await getToken(msgInst, { serviceWorkerRegistration: reg }); if (!token) throw new Error('Could not get a notification token');
     const u = auth.currentUser;
-    await setDoc(doc(fs, 'push', tokHash(token)), { token, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), ua: navigator.userAgent.slice(0, 160), types: this.types() });
+    await setDoc(doc(fs, 'push', tokHash(token)), { token, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), seen: Date.now(), ua: navigator.userAgent.slice(0, 160), types: this.types() });
     localStorage.setItem('tcdPushTok', token); return true;
   },
   // Which kinds of notifications this device gets (anything not set to false is on).
@@ -635,5 +638,20 @@ window.tcdPush = {
     await setDoc(doc(fs, 'push', tokHash(tok)), { token: tok, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), types: t || {} }, { merge: true });
   },
   async disable() { const t = localStorage.getItem('tcdPushTok'); localStorage.removeItem('tcdPushTok'); if (t) { try { await deleteDoc(doc(fs, 'push', tokHash(t))) } catch (e) {} try { await deleteToken(msgInst) } catch (e) {} } },
+  token() { return localStorage.getItem('tcdPushTok') || '' },
+  // Each time the app opens: browsers sometimes swap the notification token, and the server drops dead ones.
+  // Get the current token and make sure the server has it, so this device keeps getting notifications.
+  async refresh(name) {
+    if (!pushOK || Notification.permission !== 'granted') return '';
+    const old = localStorage.getItem('tcdPushTok'); if (!old) return '';
+    const u = auth.currentUser; if (!u) return '';
+    const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    const token = await getToken(msgInst, { serviceWorkerRegistration: reg }); if (!token) return '';
+    if (token !== old) { try { await deleteDoc(doc(fs, 'push', tokHash(old))) } catch (e) {} localStorage.setItem('tcdPushTok', token); }
+    const d = { token, email: (u.email || '').toLowerCase(), on: true, seen: Date.now(), ua: navigator.userAgent.slice(0, 160), types: this.types() };
+    if (name) d.name = name;
+    await setDoc(doc(fs, 'push', tokHash(token)), d, { merge: true });
+    return token !== old ? 'new' : 'same';
+  },
   async test() { const reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js') || await navigator.serviceWorker.register('/firebase-messaging-sw.js'); await reg.showNotification('TC Desk', { body: 'Notifications are working on this computer.', icon: '/icon-192.png' }) }
 };

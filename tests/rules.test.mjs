@@ -118,6 +118,16 @@ await no('teammate cannot read expenses', getDoc(doc(t, 'fin', 'exp_1')));
 await no('teammate cannot write earnings', setDoc(doc(t, 'fin', 'inc_1'), { amount: 1 }));
 await no('teammate cannot read check photos', getDoc(doc(t, 'finatt', 'k_0')));
 await no('outsider cannot read expenses', getDoc(doc(x, 'fin', 'exp_1')));
+// activity log and end of day update: the server writes them, the team reads them
+await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'act', 'a1'), { day: '2026-11-30', t: 'x' }); await setDoc(doc(ctx.firestore(), 'eod', '2026-11-30'), { day: '2026-11-30' }); });
+await ok('teammate reads the activity log', getDoc(doc(t, 'act', 'a1')));
+await ok('teammate reads the end of day update', getDoc(doc(t, 'eod', '2026-11-30')));
+await no('teammate cannot write the activity log', setDoc(doc(t, 'act', 'a2'), { t: 'fake' }));
+await no('teammate cannot change the end of day update', setDoc(doc(t, 'eod', '2026-11-30'), { day: 'x' }));
+await no('outsider cannot read the activity log', getDoc(doc(x, 'act', 'a1')));
+await no('member cannot change end of day settings', setDoc(doc(t, 'settings', 'eod'), { on: true }));
+await ok('member asks for a fresh end of day build', setDoc(doc(t, 'settings', 'eodnow'), { at: 1, day: '2026-11-30' }));
+await ok('member sends a test notification', setDoc(doc(t, 'pushtest', 'pt1'), { email: 'x', at: 1 }));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);
