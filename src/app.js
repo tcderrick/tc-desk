@@ -728,10 +728,11 @@ document.addEventListener('click',e=>{if(window.innerWidth>760||S.tab!=='dates')
 function chDraft(k){try{return (JSON.parse(localStorage.getItem('tcdChatDraft')||'{}'))[k]||''}catch(e){return ''}}
 function chDraftSet(k,v){if(!k)return;try{const o=JSON.parse(localStorage.getItem('tcdChatDraft')||'{}');if(v)o[k]=v;else delete o[k];localStorage.setItem('tcdChatDraft',JSON.stringify(o))}catch(e){}}
 document.addEventListener('input',e=>{const t=e.target;if(t&&(t.id==='pcIn'||t.id==='chatIn')&&t.dataset.dk)chDraftSet(t.dataset.dk,t.value)},true);
-// Drop files on a chat box to attach them.
-document.addEventListener('dragover',e=>{const c=e.target.closest&&e.target.closest('.cin,.cattp');if(c&&e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();c.closest('.card,.pcmain,div').classList.add('cdrop')}},true);
-document.addEventListener('dragleave',e=>{document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'))},true);
-document.addEventListener('drop',e=>{const c=e.target.closest&&e.target.closest('.cin,.cattp');document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));if(!c||!e.dataTransfer||!e.dataTransfer.files.length)return;const inp=c.parentElement.querySelector('input[data-catt]');if(!inp)return;e.preventDefault();cattAdd(inp.dataset.catt,e.dataTransfer.files)},true);
+// Drop files anywhere on a chat (a deal's chat or the Chat page) to attach them.
+const chatZone=t=>{const z=t&&t.closest&&t.closest('.chat,#pcMain');return z&&z.querySelector('input[data-catt]')?z:null};
+document.addEventListener('dragover',e=>{const z=chatZone(e.target);if(z&&e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';if(!z.classList.contains('cdrop')){document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));z.classList.add('cdrop')}}},true);
+document.addEventListener('dragleave',e=>{const z=chatZone(e.target);if(z&&e.relatedTarget&&z.contains(e.relatedTarget))return;document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'))},true);
+document.addEventListener('drop',e=>{const z=chatZone(e.target);document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));if(!z||!e.dataTransfer||!e.dataTransfer.files.length)return;const inp=z.querySelector('input[data-catt]');if(!inp)return;e.preventDefault();e.stopPropagation();cattAdd(inp.dataset.catt,e.dataTransfer.files);const box=z.querySelector('#chatIn,#pcIn');if(box)box.focus()},true);
 /* Team chat attachments: files are stored in pieces in 'chatatt' (like File email attachments), up to 15 MB each. */
 S._catt={pc:[],sum:[]};const CATT_MAX=15*1024*1024;
 const catSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
