@@ -1,6 +1,6 @@
 // TC Desk server: sends team email from the TC mailbox, sends scheduled email on time,
 // files mail sent to each deal's file address, and pushes notifications.
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onMessagePublished } = require('firebase-functions/v2/pubsub');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -274,9 +274,63 @@ async function importOne(box, id) {
   await db.doc('fmail/' + id).set(rec);
   return { rec, addr: hit.addr };
 }
+/* ---------- push helpers: each device picks which kinds it gets (push/{token}.types[kind] === false turns one off) ---------- */
+async function pushDocs(kind) { const snap = await db.collection('push').get(); return snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false && !(x.types && x.types[kind] === false)); }
+async function pushSend(docs, data, notification, link) {
+  if (!docs.length) return;
+  const res = await admin.messaging().sendEachForMulticast({ tokens: docs.map(x => x.token), data: data || {}, webpush: { notification: Object.assign({ icon: '/icon-192.png' }, notification), fcmOptions: { link } } });
+  res.responses.forEach((r, i) => { const c = r.error && r.error.code; if (c && /registration-token-not-registered|invalid-registration-token/.test(c)) docs[i].ref.delete().catch(() => {}); });
+}
+const notMe = (x, by, login) => { const n = String(x.name || '').toLowerCase(), e = String(x.email || '').toLowerCase(); return !((by && n && n === String(by).toLowerCase()) || (login && e && e === String(login).toLowerCase())); };
+async function addrOfTx(id) { const t = await txFor(id); return ((t && t.f) || {}).address || ''; }
+
+// Team chat (a deal's chat or Team chat): everyone but the writer.
+exports.chatPush = onDocumentCreated({ document: 'chat/{id}', memory: '256MiB' }, async ev => {
+  const m = ev.data && dec(ev.data.data()); if (!m || !m.text && !(m.atts || []).length) return;
+  if (Date.now() - (m.at || m.createdAt || Date.now()) > 10 * 60e3) return;
+  const docs = (await pushDocs('chat')).filter(x => notMe(x, m.by, m.byLogin)); if (!docs.length) return;
+  const team = !m.txId || m.txId === '__team'; const addr = team ? '' : await addrOfTx(m.txId);
+  await pushSend(docs, { tx: team ? '' : m.txId }, { title: '💬 ' + String(m.by || 'Team') + (team ? ' · Team chat' : addr ? ' · ' + addr : ''), body: String(m.text || '📎 Attachment').slice(0, 180), tag: 'ch-' + ev.params.id },
+    team ? `${APP_URL}/#v=chat` : `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=summary`);
+});
+
+// New deals and new DocuSign envelopes on a deal.
+exports.txPush = onDocumentWritten({ document: 'transactions/{id}', memory: '256MiB' }, async ev => {
+  const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
+  const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null; if (!a) return;
+  const f = a.f || {}; const id = ev.params.id; const kind = a.kind === 'listing' ? 'listing' : 'transaction';
+  if (!b) {
+    if (Date.now() - (a.createdAt || Date.now()) > 15 * 60e3) return; // restores and imports aren't news
+    const docs = (await pushDocs('newdeal')).filter(x => notMe(x, a.createdBy)); if (!docs.length) return;
+    await pushSend(docs, { tx: id }, { title: (kind === 'listing' ? '🏡 New listing' : '📄 New transaction') + (a.createdBy ? ' · ' + a.createdBy : ''), body: [f.address, f.city].filter(Boolean).join(', ') || 'Untitled', tag: 'nd-' + id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}`);
+    return;
+  }
+  const had = new Set((b.dsign || []).map(d => d.id)); const fresh = (a.dsign || []).filter(d => d && d.id && !had.has(d.id) && Date.now() - (d.at || 0) < 10 * 60e3);
+  for (const d of fresh) {
+    const docs = (await pushDocs('dsign')).filter(x => notMe(x, d.by)); if (!docs.length) return;
+    await pushSend(docs, { tx: id }, { title: '🖊️ New DocuSign envelope' + (d.by ? ' · ' + d.by : ''), body: `${d.name || 'Envelope'} · ${f.address || 'a file'}${d.st === 'ready' ? ' · ready to send' : d.note ? ' · waiting on ' + d.note : ''}`.slice(0, 180), tag: 'ds-' + d.id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=docs`);
+  }
+});
+
+// Morning count on each person's phone: overdue and due today (business days, at the morning summary hour).
+async function morningPush() {
+  const G = await setting('digest'); const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
+  const BH = await setting('bizhours'); const bd = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
+  if (now.hour !== (+G.hour || 7) || !bd.includes(wdN) || (BH.hol || []).includes(now.day)) return;
+  const ref = db.doc('srv/mpush'); const st = (await ref.get()).data() || {}; if (st.last === now.day) return;
+  await ref.set({ last: now.day, at: Date.now() });
+  const items = ((await setting('digestdata')).items || []).filter(i => i.d && i.d <= now.day);
+  const docs = (await pushDocs('morning')).filter(x => x.name); const by = {};
+  docs.forEach(x => { (by[x.name] = by[x.name] || []).push(x); });
+  for (const name of Object.keys(by)) {
+    const mine = items.filter(i => !i.w || i.w === name || i.w === '*'); const od = mine.filter(i => i.d < now.day).length, td = mine.filter(i => i.d === now.day).length;
+    await pushSend(by[name], {}, { title: '☀️ Good morning, ' + name, body: od || td ? `${od} overdue · ${td} due today` : 'Nothing overdue or due today.', tag: 'mp-' + now.day }, `${APP_URL}/#v=outbox`);
+  }
+}
+
 async function notify(items) {
   if (!items.length) return;
-  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false);
+  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false && !(x.types && x.types['fmail'] === false));
   if (!docs.length) return;
   for (const it of items) {
     const name = (/^\s*"?([^"<]*?)"?\s*</.exec(it.rec.from) || [])[1] || addrOf(it.rec.from);
@@ -334,13 +388,14 @@ exports.mailIn = onMessagePublished({ topic: TOPIC, memory: '512MiB', timeoutSec
 });
 
 exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
-  const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.join(',') };
+  const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
   try { const info = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + await saToken())).json(); p.clientId = info.azp || info.aud || ''; } catch (e) {}
   try { await mailToken(box); p.ok = true; p.sendOk = true; p.err = ''; } catch (e) { p.ok = false; p.sendOk = false; p.err = e.message; await status(p); return; }
   try { await sendDue(cfg); p.outErr = ''; } catch (e) { p.outErr = e.message; }
   try { await sdDaily(cfg); p.sdErr = ''; } catch (e) { p.sdErr = e.message; }
   try { await digestDaily(cfg); p.dgErr = ''; } catch (e) { p.dgErr = e.message; }
   try { await driveBackup(cfg); } catch (e) { console.error('backup', e.message); }
+  try { await morningPush(); } catch (e) { console.error('morning push', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);
@@ -471,7 +526,7 @@ exports.fmMention = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB'
   const had = new Set((before.notes || []).map(n => n.id));
   const fresh = (after.notes || []).filter(n => !had.has(n.id) && (n.men || []).length && Date.now() - (n.at || 0) < 10 * 60e3);
   if (!fresh.length) return;
-  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false);
+  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false && !(x.types && x.types['mention'] === false));
   if (!docs.length) return;
   let addr = '';
   for (const col of ['transactions', 'archive']) { const t = await db.doc(col + '/' + after.tx).get(); if (t.exists) { addr = ((dec(t.data()).f) || {}).address || ''; break; } }
@@ -489,12 +544,11 @@ exports.fmMention = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB'
 });
 
 /* ---------- portal chat: tell the team when a client writes ---------- */
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 exports.pchatIn = onDocumentCreated({ document: 'pchat/{id}', memory: '256MiB' }, async ev => {
   const m = ev.data && dec(ev.data.data()); if (!m) return;
   if (m.from === 'team') { if (m.mail && !m.mailed) { try { await chatMail(m, ev.data.ref); } catch (e) { console.error('chatMail', e.message); await ev.data.ref.set({ mailErr: e.message }, { merge: true }); } } return; }
   if (m.from !== 'client') return;
-  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false);
+  const snap = await db.collection('push').get(); const docs = snap.docs.map(d => ({ ref: d.ref, ...dec(d.data()) })).filter(x => x.token && x.on !== false && !(x.types && x.types['portal'] === false));
   if (!docs.length) return;
   let addr = ''; const t = await db.doc('transactions/' + m.txId).get(); if (t.exists) addr = ((dec(t.data()).f) || {}).address || '';
   const res = await admin.messaging().sendEachForMulticast({

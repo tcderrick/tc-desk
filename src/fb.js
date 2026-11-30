@@ -535,8 +535,16 @@ window.tcdPush = {
     const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
     const token = await getToken(msgInst, { serviceWorkerRegistration: reg }); if (!token) throw new Error('Could not get a notification token');
     const u = auth.currentUser;
-    await setDoc(doc(fs, 'push', tokHash(token)), { token, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), ua: navigator.userAgent.slice(0, 160) });
+    await setDoc(doc(fs, 'push', tokHash(token)), { token, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), ua: navigator.userAgent.slice(0, 160), types: this.types() });
     localStorage.setItem('tcdPushTok', token); return true;
+  },
+  // Which kinds of notifications this device gets (anything not set to false is on).
+  types() { try { return JSON.parse(localStorage.getItem('tcdPushTypes') || '{}') } catch (e) { return {} } },
+  async setTypes(t, name) {
+    localStorage.setItem('tcdPushTypes', JSON.stringify(t || {}));
+    const tok = localStorage.getItem('tcdPushTok'); if (!tok) return;
+    const u = auth.currentUser;
+    await setDoc(doc(fs, 'push', tokHash(tok)), { token: tok, email: (u && u.email || '').toLowerCase(), name: name || '', on: true, at: Date.now(), types: t || {} }, { merge: true });
   },
   async disable() { const t = localStorage.getItem('tcdPushTok'); localStorage.removeItem('tcdPushTok'); if (t) { try { await deleteDoc(doc(fs, 'push', tokHash(t))) } catch (e) {} try { await deleteToken(msgInst) } catch (e) {} } },
   async test() { const reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js') || await navigator.serviceWorker.register('/firebase-messaging-sw.js'); await reg.showNotification('TC Desk', { body: 'Notifications are working on this computer.', icon: '/icon-192.png' }) }
