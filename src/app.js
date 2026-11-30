@@ -730,8 +730,8 @@ function chDraftSet(k,v){if(!k)return;try{const o=JSON.parse(localStorage.getIte
 document.addEventListener('input',e=>{const t=e.target;if(t&&(t.id==='pcIn'||t.id==='chatIn')&&t.dataset.dk)chDraftSet(t.dataset.dk,t.value)},true);
 // Drop files anywhere on a chat (a deal's chat or the Chat page) to attach them.
 const chatZone=t=>{const z=t&&t.closest&&t.closest('.chat,#pcMain');return z&&z.querySelector('input[data-catt]')?z:null};
-document.addEventListener('dragover',e=>{const z=chatZone(e.target);if(z&&e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';if(!z.classList.contains('cdrop')){document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));z.classList.add('cdrop')}}},true);
-document.addEventListener('dragleave',e=>{const z=chatZone(e.target);if(z&&e.relatedTarget&&z.contains(e.relatedTarget))return;document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'))},true);
+document.addEventListener('dragover',e=>{const z=chatZone(e.target);if(z&&e.dataTransfer&&[...e.dataTransfer.types].includes('Files')){e.preventDefault();clearTimeout(_cdT);e.dataTransfer.dropEffect='copy';if(!z.classList.contains('cdrop')){document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));z.classList.add('cdrop')}}},true);
+let _cdT=null;document.addEventListener('dragleave',e=>{clearTimeout(_cdT);_cdT=setTimeout(()=>document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop')),120)},true);
 document.addEventListener('drop',e=>{const z=chatZone(e.target);document.querySelectorAll('.cdrop').forEach(x=>x.classList.remove('cdrop'));if(!z||!e.dataTransfer||!e.dataTransfer.files.length)return;const inp=z.querySelector('input[data-catt]');if(!inp)return;e.preventDefault();e.stopPropagation();cattAdd(inp.dataset.catt,e.dataTransfer.files);const box=z.querySelector('#chatIn,#pcIn');if(box)box.focus()},true);
 /* Team chat attachments: files are stored in pieces in 'chatatt' (like File email attachments), up to 15 MB each. */
 S._catt={pc:[],sum:[]};const CATT_MAX=15*1024*1024;
@@ -1884,7 +1884,9 @@ async function init(){render();const c=window.claude;
  try{const u=await c.use('user');if(u&&u.id){S.uid=await u.id();if(S.uid){db.collection('data/users/'+S.uid).onSnapshot(sn=>{const d=(sn.docs||[]).find(x=>x.id==='prefs');S._uReady=true;if(!d&&!S._uLast)setTimeout(syncPrefs,100);if(d){S.uprefs=d.data();if(applyU(S.uprefs.u)&&!editing()&&S.loaded)render();if(S.uprefs.lf){const before=JSON.stringify({st:S.st,sort:S.sort});applyLF(S.uprefs.lf);S._lfLast=JSON.stringify({st:S.st,sort:S.sort});if(before!==S._lfLast&&(S.view==='list'))refreshList()}}},()=>{})}}}catch(e){}
  if(S.view==='detail')renderTab();
  const got={};const timer=setTimeout(()=>{if(!S.loaded){S.slow=true;render()}},10000);
- Object.keys(COLS).forEach(kind=>{db.collection(COLS[kind]).onSnapshot(snap=>{
+ // If a listener is refused (usually a sign-in that's refreshing after sleep or a dropped connection), try again a few times before showing the banner.
+ const subK=(kind,n)=>{db.collection(COLS[kind]).onSnapshot(snap=>{
+   if(S.err&&S._errK===kind){S.err=null;S._errK=null;document.querySelectorAll('.banner').forEach(x=>x.remove())}
    let arr=snap.docs.map(d=>Object.assign(clone(d.data()),{id:d.id}));
    if(kind==='tx'){arr=arr.map(o=>{normTx(o);o._col=COLS.tx;if(dirty.has(o.id)){const loc=S.tx.find(x=>x.id===o.id);if(loc&&loc._col!==ARCOL)return loc}return o});const ids=new Set(arr.map(o=>o.id));S.tx.forEach(l=>{if(ids.has(l.id))return;if(l._col===ARCOL||(dirty.has(l.id)&&l._col!==COLS.tx))arr.push(l)});if(S.loaded)setTimeout(migrateArchive,1500)}
    else if(kind==='members')arr.sort((a,b)=>a.name.localeCompare(b.name));
@@ -1896,7 +1898,8 @@ async function init(){render();const c=window.claude;
    if(kind==='tdq'){setTimeout(runTdq,600);return}
    if(kind==='email'&&S.loaded)setTimeout(seedFolders,800);
    if(S.importing)return;
-   onData(ev)},err=>{S.err=err&&err.code;S.loaded=true;clearTimeout(timer);render()})});}
+   onData(ev)},err=>{const code=err&&err.code||'error';console.warn('listener',kind,code);if(n<5&&/permission|unauth|unavailable|deadline|internal/i.test(code)){setTimeout(()=>subK(kind,n+1),[2,5,15,30,60][n]*1000);return}S.err=code;S._errK=kind;S.loaded=true;clearTimeout(timer);render()})};
+ Object.keys(COLS).forEach(k=>subK(k,0));}
 /* receive a sync pushed from the tcDocs tab */
 let _syncQ=[];window.addEventListener('message',e=>{if(e.origin!=='https://app.tcdocs.com')return;const d=e.data;if(!d||d.type!=='tcdesk-sync')return;_syncQ.push({d,src:e.source,origin:e.origin});runSyncQ()});
 async function runSyncQ(){if(!S.loaded||!db||_tdqBusy){if(_syncQ.length)setTimeout(runSyncQ,1500);return}const q=_syncQ.splice(0);for(const it of q){_tdqBusy=true;let n=0;try{n=await importDetails(JSON.stringify(it.d.data),{replace:true,silent:true})}catch(err){}finally{_tdqBusy=false}
