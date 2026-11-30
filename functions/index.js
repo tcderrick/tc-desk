@@ -230,6 +230,7 @@ async function intakeOne(box, id, kind) {
   const msg = { id: cid, txId: '__team', by: '📥 ' + (who || 'Email'), byLogin: '', text: `New ${kind} email from ${from}\nSubject: ${hd.subject || '(no subject)'}${body ? '\n\n' + body : ''}`, at: now, createdAt: now, updatedAt: now, atts, intake: { kind, from, subject: hd.subject || '', mid: id } };
   await ref.set(enc(msg));
 }
+let _teamMails = { at: 0, set: new Set() };
 async function importOne(box, id) {
   const md = await gmail(box, `messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To`);
   if ((md.labelIds || []).includes('DRAFT')) return null; // a draft still being written (Gmail saves a copy every few seconds), not a sent email
@@ -272,6 +273,10 @@ async function importOne(box, id) {
   const unq = s => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   const rec = { id, tx: hit.id, thread: m.threadId || '', from: hd.from || '', to: hd.to || '', cc: hd.cc || '', subject: hd.subject || '(no subject)',
     date: +m.internalDate || Date.now(), snippet: unq(m.snippet).slice(0, 200), atts, who: '', at: Date.now(), srv: true };
+  // Sent by the team (from TC Desk / the team mailbox, or a teammate's own address): file it as already done, no alert.
+  try { const fa = addrOf(hd.from); let ours = fa && fa === String(box).toLowerCase();
+    if (!ours && fa) { if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) }; ours = _teamMails.set.has(fa); }
+    if (ours) rec.done = { by: 'Sent by the team', at: Date.now(), auto: true }; } catch (e) { console.warn('ours', e.message); }
   await db.doc('fmail/' + id).set(rec);
   return { rec, addr: hit.addr };
 }
@@ -661,7 +666,7 @@ async function mailCheck(cfg) {
     st.historyId = last;
   }
   await ref.set(clean(st), { merge: true });
-  try { await notify(found); } catch (e) { console.error('notify', e); }
+  try { await notify(found.filter(x => !(x && x.rec && x.rec.done))); } catch (e) { console.error('notify', e); }
   return found.length;
 }
 async function watchRenew(cfg) {
