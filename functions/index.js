@@ -385,7 +385,8 @@ async function dealWritten(ev, col) {
   const link = `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=sdocs`;
   for (const d of (a.dsign || [])) {
     if (!d || !d.id) continue; const o = had.get(d.id);
-    if (!o && Date.now() - (d.at || 0) < 10 * 60e3) {
+    // Only when an envelope is ready to send: added as Ready, or switched to Ready later.
+    if (!o && d.st === 'ready' && Date.now() - (d.at || 0) < 10 * 60e3) {
       const docs = (await pushDocs('dsign')).filter(x => notMe(x, d.by)); if (!docs.length) continue;
       await pushSend(docs, { tx: id }, { title: (d.st === 'ready' ? '✅ Ready to send in DocuSign' : '🖊️ New DocuSign envelope') + (d.by ? ' · ' + d.by : ''), body: `${d.name || 'Envelope'} · ${f.address || 'a file'}${d.st === 'ready' ? '' : d.note ? ' · waiting on ' + d.note : ''}`.slice(0, 180), tag: 'ds-' + d.id }, link);
     } else if (o && o.st !== 'ready' && d.st === 'ready') {
