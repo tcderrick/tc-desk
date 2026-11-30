@@ -48,10 +48,12 @@ async function saToken() {
   if (!r.ok) throw new Error('metadata token ' + r.status); return (await r.json()).access_token;
 }
 const tokCache = {};
-async function mailToken(sub) {
-  const c = tokCache[sub]; if (c && c.exp > Date.now() + 120e3) return c.t;
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+async function mailToken(sub, scopes) {
+  const sc = (scopes || SCOPES).join(' '); const ck = sub + '|' + sc;
+  const c = tokCache[ck]; if (c && c.exp > Date.now() + 120e3) return c.t;
   const now = Math.floor(Date.now() / 1000);
-  const claims = { iss: SA, sub, scope: SCOPES.join(' '), aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 };
+  const claims = { iss: SA, sub, scope: sc, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 };
   const r = await fetch(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA}:signJwt`, {
     method: 'POST', headers: { Authorization: 'Bearer ' + await saToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ payload: JSON.stringify(claims) })
   });
@@ -59,8 +61,8 @@ async function mailToken(sub) {
   const r2 = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: j.signedJwt }) });
   const j2 = await r2.json();
-  if (!r2.ok) { const e = new Error('Google Workspace has not allowed TC Desk to use this mailbox yet (' + (j2.error_description || j2.error || r2.status) + ')'); e.code = 'dwd'; throw e; }
-  tokCache[sub] = { t: j2.access_token, exp: Date.now() + 3500e3 }; return j2.access_token;
+  if (!r2.ok) { const e = new Error((scopes ? 'Google Workspace has not allowed TC Desk to use Google Drive yet' : 'Google Workspace has not allowed TC Desk to use this mailbox yet') + ' (' + (j2.error_description || j2.error || r2.status) + ')'); e.code = 'dwd'; throw e; }
+  tokCache[ck] = { t: j2.access_token, exp: Date.now() + 3500e3 }; return j2.access_token;
 }
 async function gmail(box, path, opt = {}) {
   const url = path.startsWith('http') ? path : 'https://gmail.googleapis.com/gmail/v1/users/me/' + path;
@@ -180,7 +182,32 @@ function boxRe(box) {
   const i = box.indexOf('@'); const q = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(q(box.slice(0, i)) + '\\+([a-z0-9-]+)@' + q(box.slice(i + 1)), 'gi');
 }
-const INTAKE = { listing: 'listing', listings: 'listing', transaction: 'transaction', transactions: 'transaction' };
+const INTAKE = { listing: 'listing', listings: 'listing', transaction: 'transaction', transactions: 'transaction', expense: 'expense', expenses: 'expense' };
+// tc+expense@: a receipt or bill for Derrick's private Analytics page (fin/ is readable only by the admin login).
+async function expenseOne(box, id) {
+  const fid = 'exp_in_' + id; const ref = db.doc('fin/' + fid);
+  if ((await ref.get()).exists) return;
+  const m = await gmail(box, `messages/${id}?format=full`);
+  const hd = {}; ((m.payload && m.payload.headers) || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
+  const o = walk(m.payload, { html: '', text: '', atts: [] }); const photos = [];
+  for (let i = 0; i < o.atts.length && photos.length < 10; i++) {
+    const a = o.atts[i]; if (a.size > 15 * 1048576) continue;
+    try {
+      let d = a.data; if (!d && a.aid) d = (await gmail(box, `messages/${id}/attachments/${a.aid}`)).data;
+      d = b64u(d || '').replace(/\s+/g, ''); const n = Math.max(1, Math.ceil(d.length / 700000)); const key = 'e' + id + '_' + i;
+      for (let c = 0; c < n; c++) await db.doc(`finatt/${key}_${c}`).set({ id: `${key}_${c}`, d: d.slice(c * 700000, (c + 1) * 700000) });
+      photos.push({ key, name: a.name, type: a.type, n });
+    } catch (e) { console.error('expense att', e.message); }
+  }
+  const from = hd.from || ''; const who = (/^\s*"?([^"<]*?)"?\s*</.exec(from) || [])[1] || addrOf(from);
+  const body = (o.text || String(o.html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/\s+/g, ' ').trim();
+  const subj = hd.subject || '';
+  const mm = /\$\s?([0-9][0-9,]*(?:\.[0-9]{2})?)/.exec(subj) || /(?:total|amount|paid|charged)[^$0-9]{0,30}\$?\s?([0-9][0-9,]*\.[0-9]{2})/i.exec(body) || /\$\s?([0-9][0-9,]*\.[0-9]{2})/.exec(body);
+  const amount = mm ? +mm[1].replace(/,/g, '') : 0;
+  let date = new Date().toISOString().slice(0, 10); try { const d = new Date(hd.date); if (!isNaN(d)) date = d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (e) {}
+  const payee = String(subj.replace(/^(fwd?|fw|re):\s*/i, '').split(/[-|:]/)[0] || who).trim().slice(0, 80) || who;
+  await ref.set(enc({ id: fid, kind: 'exp', date, amount, payee, cat: '', note: subj.slice(0, 200), from, subject: subj, photos, review: true, src: 'email', at: Date.now() }));
+}
 async function intakeOne(box, id, kind) {
   const cid = 'in_' + id; const ref = db.doc('chat/' + cid);
   if ((await ref.get()).exists) return;
@@ -211,7 +238,7 @@ async function importOne(box, id) {
   if (!found.length) return null; // not for a deal: no database reads at all
   // tc+listing@ / tc+transaction@ (or plural): a new file to set up. Post it to Team chat with its attachments.
   const ik = found.find(c => INTAKE[c]);
-  if (ik) { await intakeOne(box, id, INTAKE[ik]); return null; }
+  if (ik) { if (INTAKE[ik] === 'expense') await expenseOne(box, id); else await intakeOne(box, id, INTAKE[ik]); return null; }
   // A reply to a client-chat email: tc+<code>-chat-<token>@...
   const ck = found.find(c => c.includes('-chat-'));
   let chatNote = '';
@@ -313,6 +340,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await sendDue(cfg); p.outErr = ''; } catch (e) { p.outErr = e.message; }
   try { await sdDaily(cfg); p.sdErr = ''; } catch (e) { p.sdErr = e.message; }
   try { await digestDaily(cfg); p.dgErr = ''; } catch (e) { p.dgErr = e.message; }
+  try { await driveBackup(cfg); } catch (e) { console.error('backup', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);
@@ -325,6 +353,44 @@ function ptParts(d = new Date()) {
   const s = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false, weekday: 'short' }).formatToParts(d);
   const g = k => (s.find(x => x.type === k) || {}).value; return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: +g('hour') % 24, wd: g('weekday') };
 }
+/* ---------- nightly backup to Google Drive (weekdays) ----------
+   Saves everything as one JSON file in a "TC Desk backups" folder in the team mailbox's Drive.
+   Needs the drive.file scope added to TC Desk's domain-wide access in the Google Admin console. */
+const BK_COLS = ['transactions', 'archive', 'contacts', 'emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles', 'settings', 'contactBooks', 'chat', 'outbox', 'portal', 'pchat', 'fin'];
+async function drive(tok, path, opt = {}) {
+  const r = await fetch(path.startsWith('http') ? path : 'https://www.googleapis.com/drive/v3/' + path, Object.assign({}, opt, { headers: Object.assign({ Authorization: 'Bearer ' + tok }, opt.headers || {}) }));
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message } catch (e) {} throw new Error(m || ('Drive ' + r.status)); }
+  return r.status === 204 ? {} : r.json();
+}
+async function driveBackup(cfg) {
+  const ref = db.doc('settings/backup'); const B = (await ref.get()).data() || {};
+  if (!B.drive && !B.force) return;
+  const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
+  const hr = B.hour == null ? 22 : +B.hour;
+  if (!B.force && (wdN < 1 || wdN > 5 || now.hour < hr || B.lastDay === now.day)) return;
+  const box = mailboxOf(cfg); const patch = { lastTry: Date.now(), force: false };
+  try {
+    const tok = await mailToken(box, [DRIVE_SCOPE]);
+    let folder = B.folderId;
+    if (folder) { try { const f = await drive(tok, `files/${folder}?fields=id,trashed`); if (f.trashed) folder = ''; } catch (e) { folder = ''; } }
+    if (!folder) { const f = await drive(tok, 'files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'TC Desk backups', mimeType: 'application/vnd.google-apps.folder' }) }); folder = f.id; }
+    const out = { app: 'TC Desk', version: 1, exportedAt: new Date().toISOString(), data: {} }; let n = 0;
+    for (const c of BK_COLS) { const sn = await db.collection(c).get(); out.data[c] = sn.docs.map(d => Object.assign({ id: d.id }, dec(d.data()))); n += sn.size; }
+    const name = `TC Desk backup ${now.day}.json`; const bnd = 'tcd' + Date.now();
+    const body = `--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], mimeType: 'application/json' })}\r\n--${bnd}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(out)}\r\n--${bnd}--`;
+    const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
+    // keep 90 days of backups
+    try {
+      const old = new Date(Date.now() - 90 * 864e5).toISOString();
+      const L = await drive(tok, `files?q=${encodeURIComponent(`'${folder}' in parents and trashed=false and createdTime < '${old}'`)}&fields=files(id)&pageSize=100`);
+      for (const f of (L.files || [])) await drive(tok, `files/${f.id}`, { method: 'DELETE' }).catch(() => {});
+    } catch (e) {}
+    Object.assign(patch, { folderId: folder, lastDay: B.force ? (B.lastDay || '') : now.day, lastAt: Date.now(), lastFile: up.name || name, lastSize: +up.size || 0, lastCount: n, lastErr: '' });
+    if (B.force && wdN >= 1 && wdN <= 5 && now.hour >= hr) patch.lastDay = now.day;
+  } catch (e) { patch.lastErr = e.message || String(e); if (!B.force) patch.lastDay = now.day; }
+  await ref.set(patch, { merge: true });
+}
+
 /* ---------- morning summary: overdue + due today, per team member ---------- */
 async function digestDaily(cfg) {
   const G = await setting('digest'); if (!G.on && !G.force) return;

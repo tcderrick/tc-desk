@@ -89,6 +89,23 @@ await no('guest cannot read codes', getDoc(doc(g, 'otp', 'k1')));
 await no('teammate cannot read codes', getDoc(doc(t, 'otp', 'k1')));
 await no('teammate cannot read sign-in answers', getDoc(doc(t, 'otpres', 'r2')));
 await ok('guest asks for a code', setDoc(doc(g, 'linkreq', 'l1'), { uid: 'anon1', email: 'q@example.com', url: 'x', at: 1, mode: 'code' }));
+// team-wide settings
+await env.withSecurityRulesDisabled(async ctx => { await deleteDoc(doc(ctx.firestore(), 'roles', T)); });
+await no('member cannot change business days', setDoc(doc(t, 'settings', 'bizhours'), { days: [1] }));
+await no('member cannot change the sending setup', setDoc(doc(t, 'settings', 'sending'), { x: 1 }));
+await ok('member can still save the morning summary data', setDoc(doc(t, 'settings', 'digestdata'), { items: [] }));
+await ok('member can still save their signature', setDoc(doc(t, 'settings', 'signature'), { text: 'x' }));
+await ok('member can read team settings', getDoc(doc(t, 'settings', 'bizhours')));
+await ok('admin changes business days', setDoc(doc(as('tc@derrick.club'), 'settings', 'bizhours'), { days: [1, 2] }));
+// private analytics
+const adm = as('tc@derrick.club');
+await ok('admin saves an expense', setDoc(doc(adm, 'fin', 'exp_1'), { kind: 'exp', amount: 10 }));
+await ok('admin reads expenses', getDoc(doc(adm, 'fin', 'exp_1')));
+await ok('admin saves a check photo', setDoc(doc(adm, 'finatt', 'k_0'), { d: 'x' }));
+await no('teammate cannot read expenses', getDoc(doc(t, 'fin', 'exp_1')));
+await no('teammate cannot write earnings', setDoc(doc(t, 'fin', 'inc_1'), { amount: 1 }));
+await no('teammate cannot read check photos', getDoc(doc(t, 'finatt', 'k_0')));
+await no('outsider cannot read expenses', getDoc(doc(x, 'fin', 'exp_1')));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

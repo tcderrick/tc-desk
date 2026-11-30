@@ -46,6 +46,9 @@ service cloud.firestore {
     match /otpres/{id} {
       allow get: if request.auth != null && (resource == null || resource.data.uid == request.auth.uid);
     }
+    // Derrick's private Analytics: earnings, expenses and check photos. Only the admin login can read or write them.
+    match /fin/{id} { allow read, write: if isAdmin(); }
+    match /finatt/{id} { allow read, write: if isAdmin(); }
     // Sign-ups: someone outside the team tells us who they are (their own record only).
     match /signups/{email} {
       allow read: if signedIn() && email == em();
@@ -107,9 +110,10 @@ service cloud.firestore {
     // Roles: Derrick, or a teammate marked Admin, can change templates, phases and the team. Members can't.
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
-      allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres']) && isTeam();
-      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres']) && isTeam()
-        && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin());
+      allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
+      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam()
+        && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin())
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup']) || isTAdmin());
     }
   }
 }
