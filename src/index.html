@@ -610,6 +610,11 @@ html.dark .dgod .dgh{color:#f97066}html.dark .dgtd .dgh{color:#fdb022}html.dark 
 .rqcomp .rqfile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}.rqq{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px dashed var(--line)}.pill.warn{background:#fffaeb;color:#b54708}html.dark .pill.warn{background:#3a2f12;color:#fdb022}
 header.top nav button{white-space:nowrap}
 .fcprev{width:auto;max-width:190px;padding:4px 8px;font-size:12.5px}.fcty{white-space:nowrap}@media (max-width:640px){.fcprev{max-width:130px}}
+.fcrow{display:grid!important;grid-template-columns:22px minmax(0,1fr) 34px;grid-template-areas:"c n e" ". m m";gap:4px 10px;align-items:center;padding:8px 8px!important;border-radius:10px;border-bottom:1px solid var(--line)}.fcrow:last-of-type{border-bottom:0}.fcchk{grid-area:c;width:18px!important;height:18px;margin:0}.fcrow .fclbl{grid-area:n;width:100%;min-width:0;box-sizing:border-box}.fcrow .fced{grid-area:e;justify-self:end}.fcrow .fcmeta{grid-area:m;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.fcrow .fcmeta code{width:auto!important;padding-left:0!important;order:0!important;font-size:12px;color:var(--mut,#667085);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.fcpill{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f2f4f7;color:#475467;white-space:nowrap}.fcpill.sel{background:#eff8ff;color:#175cd3}html.dark .fcpill{background:#2b3038;color:#cfd4dc}html.dark .fcpill.sel{background:#102a56;color:#84caff}.fcdel{color:#b42318!important}.fcgrp .fclbl{font-weight:600}
+.fcsub{margin:2px 0 6px 16px!important;padding-left:10px!important;border-left:2px solid var(--line)}
+@media (min-width:900px){.fcrow{grid-template-columns:22px minmax(0,1fr) 290px 34px;grid-template-areas:"c n m e"}.fcrow .fcmeta{justify-content:flex-end}}
+#modal .mbox{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}@media (max-width:640px){#modal .mbox{max-height:85dvh!important;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}}
+body:has(#modal:not(.hidden)) .uchip,body:has(#modal:not(.hidden)) .mininav{display:none!important}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
