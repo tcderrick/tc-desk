@@ -626,9 +626,16 @@ else finishEmailLink().finally(() => {
 
 /* ---------- push notifications (Firebase Cloud Messaging) ---------- */
 let msgInst = null, pushOK = false;
+// A short two-note chime for notifications that arrive while TC Desk is open and in front
+// (the Mac only plays its own sound for pop-ups). Turned off per device under Server & notifications.
+window.tcdChime = () => { try { if (localStorage.getItem('tcdPushSound') === '0') return; const A = new (window.AudioContext || window.webkitAudioContext)(); const t0 = A.currentTime;
+  [[880, 0], [1320, 0.13]].forEach(([f, d]) => { const o = A.createOscillator(), g = A.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.22, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.32); o.connect(g); g.connect(A.destination); o.start(t0 + d); o.stop(t0 + d + 0.34); });
+  setTimeout(() => A.close(), 800); } catch (e) {} };
+const tcdChime = () => window.tcdChime();
 msgSupported().then(ok => { pushOK = ok && 'Notification' in window && 'serviceWorker' in navigator; if (pushOK) { try { msgInst = getMessaging(fbApp); onMessage(msgInst, p => { const n = (p && p.notification) || {};
         // With TC Desk open but in a background tab or another window, show a real notification; the in-app toast alone goes unseen.
         if (document.visibilityState !== 'visible' || (p && p.data && p.data.test === '1')) { const link = (p && p.fcmOptions && p.fcmOptions.link) || '/'; navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js').then(reg => reg && reg.showNotification(n.title || 'TC Desk', { body: n.body || '', icon: n.icon || '/icon-192.png', tag: n.tag, data: { link } })).catch(() => {}); return; }
+        tcdChime();
         const t = window.toast || (x => console.log(x)); try { t((n.title ? n.title + ': ' : '') + (n.body || 'New email')) } catch (e) {} }) } catch (e) { pushOK = false } } }).catch(() => {});
 const tokHash = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return 'p' + (h >>> 0).toString(36) + t.length.toString(36) };
 window.tcdPush = {
