@@ -722,8 +722,8 @@ function bubDraw(){const P=document.getElementById('tcBubP');if(!P)return;P.clas
  const L=P.querySelector('.bubmsgs');L.scrollTop=L.scrollHeight;const ta=P.querySelector('#bubIn');ta.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();bubSend()}};ta.oninput=()=>chDraftSet(TEAMCHAT,ta.value);setTimeout(()=>ta.focus(),0);markSeen(TEAMCHAT);bubRefresh()}
 async function bubSend(){const ta=document.getElementById('bubIn');const v=ta?ta.value.trim():'';if(!v)return;const m={id:uid(),txId:TEAMCHAT,by:me(),byLogin:myLogin(),text:v,at:Date.now(),createdAt:Date.now()};ta.value='';chDraftSet(TEAMCHAT,'');S.chat.push(m);markSeen(TEAMCHAT);bubRefresh();ta.focus();try{await save('chat',m)}catch(e){dbErr(e)}}
 setInterval(()=>{try{if(S.loaded)bubRefresh()}catch(e){}},4000);
-// Clicking anywhere outside the Team chat window closes it.
-document.addEventListener('pointerdown',e=>{if(!S._bubOpen)return;const t=e.target;if(t&&t.closest&&(t.closest('#tcBub')||t.closest('#modal')||t.closest('.rtcpop')))return;S._bubOpen=false;bubDraw();bubRefresh()},true);
+// Clicking the Team chat window's title bar closes it (the buttons in it still do their own thing).
+document.addEventListener('click',e=>{const h=e.target.closest&&e.target.closest('#tcBub .bubh');if(!h||e.target.closest('button'))return;S._bubOpen=false;bubDraw();bubRefresh()});
 // A "Blank email" template in Templates → Emails: Cc's the file's email address and puts the address in the subject.
 function seedBlankTpl(){try{if(!db||!S.loaded)return;if(typeof isAdm==='function'&&!isAdm())return;if((setGet('seeds')||{}).blank)return;
  if(!S.email.some(t=>String(t.name||'').trim().toLowerCase()==='blank email')){const t={id:'tpl_blank',name:'Blank email',folder:'General',rep:'',to:'',cc:'{{file_email}}',bcc:'',subject:'{{address}}',body:'',createdAt:Date.now()};S.email.push(t);save('email',t).catch(()=>{})}
