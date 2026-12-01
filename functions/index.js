@@ -997,8 +997,14 @@ async function chatReply(box, id, tok) {
   if ((await db.doc('pchat/em_' + id).get()).exists) return 'dup';
   const m = await gmail(box, `messages/${id}?format=full`);
   const hd = {}; ((m.payload && m.payload.headers) || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
-  // Only the client the chat belongs to can post into it. Anyone else's mail goes to File email as usual.
-  if (addrOf(hd.from) !== String(k.email).toLowerCase()) return null;
+  // The client the chat belongs to can post into it, and so can the team (a reply from the team mailbox or a teammate's
+  // own address shows as a team message; it already went to the client by email). Anyone else's mail goes to File email.
+  const fa = addrOf(hd.from); let team = null;
+  if (fa !== String(k.email).toLowerCase()) {
+    if (fa === String(box).toLowerCase()) team = 'TC Team';
+    else { const mem = (await db.collection('members').get()).docs.map(d => dec(d.data())).find(x => x && String(x.email || '').toLowerCase() === fa); if (mem) team = mem.name || 'TC Team'; }
+    if (!team) return null;
+  }
   const p = await db.doc('portal/' + k.pid).get(); const pd = p.exists ? dec(p.data()) : null;
   if (!pd || !(pd.data && pd.data.show && pd.data.show.chat)) return null;
   const o = walk(m.payload, { html: '', text: '', atts: [] });
@@ -1007,6 +1013,7 @@ async function chatReply(box, id, tok) {
   if (!body && !n) return 'done';
   if (n) body = (body ? body + '\n\n' : '') + `📎 Sent ${n} attachment${n > 1 ? 's' : ''} (saved in File email)`;
   const name = (/^\s*"?([^"<]*?)"?\s*</.exec(hd.from || '') || [])[1] || pd.name || k.email;
-  await db.doc('pchat/em_' + id).set({ id: 'em_' + id, txId: k.txId, email: k.email, pid: k.pid, from: 'client', by: name.trim(), text: body, at: +m.internalDate || Date.now(), viaEmail: true });
+  const tname = team && ((/^\s*"?([^"<]*?)"?\s*</.exec(hd.from || '') || [])[1] || team);
+  await db.doc('pchat/em_' + id).set({ id: 'em_' + id, txId: k.txId, email: k.email, pid: k.pid, from: team ? 'team' : 'client', by: (team ? tname : name).trim(), text: body, at: +m.internalDate || Date.now(), viaEmail: true });
   return n ? { atts: n } : 'done';
 }
