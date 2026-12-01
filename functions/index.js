@@ -541,12 +541,14 @@ async function morningPush() {
    The app asks for a fresh build by writing settings/eodnow; at the set hour it's emailed and pushed. */
 function ptDayStart(day) { for (const h of [7, 8, 6, 9]) { const t = Date.parse(`${day}T${String(h).padStart(2, '0')}:00:00Z`); const p = ptParts(new Date(t)); if (p.day === day && p.hour === 0) return t; } return Date.parse(day + 'T08:00:00Z'); }
 const EOD_ICON = { new: '🆕', status: '🔄', phase: '🔄', task: '✅', tasks: '➕', date: '📅', doc: '📄', dsign: '🖊️', note: '📝', people: '👤', fields: '✏️', email: '📤', remind: '🔁', fmail: '📥', chat: '💬', portal: '🗨️' };
-async function eodBuild(day) {
-  const start = ptDayStart(day), end = start + 864e5; const inDay = ms => +ms >= start && +ms < end;
+async function eodBuild(day, since, until) {
+  // With since: everything from the last update until now (so a 5 PM update covers 5 PM yesterday to 5 PM today). Without: the calendar day.
+  const start = since || ptDayStart(day), end = until || (since ? Date.now() : start + 864e5); const inDay = ms => +ms >= start && +ms < end;
+  const days = new Set(); for (let t = start; t < end && days.size < 10; t += 6 * 36e5) days.add(ptParts(new Date(t)).day); if (days.size < 10) days.add(ptParts(new Date(end - 1)).day);
   const tx = {};
   for (const c of ['transactions', 'archive']) (await db.collection(c).get()).docs.forEach(d => { const o = dec(d.data()); if (o) tx[d.id] = o; });
   const per = {}; const add = (id, it) => { if (!id || id === '__team') return; (per[id] = per[id] || []).push(it); };
-  (await db.collection('act').where('day', '==', day).get()).docs.forEach(d => { const a = d.data(); add(a.tx, { k: a.k, t: a.t, by: a.by || '', at: a.at, key: a.key || '' }); });
+  (await db.collection('act').where('day', 'in', [...days]).get()).docs.forEach(d => { const a = d.data(); if (a.at ? !inDay(a.at) : a.day !== day) return; add(a.tx, { k: a.k, t: a.t, by: a.by || '', at: a.at, key: a.key || '' }); });
   (await db.collection('outbox').get()).docs.forEach(d => { const o = dec(d.data()); if (!o || o.st !== 'sent' || !inDay(o.sentAt)) return; add(o.txId, { k: o.sd ? 'remind' : 'email', t: (o.sd ? 'Document reminder: ' : 'Emailed: ') + (o.subject || '(no subject)') + (o.to ? ' → ' + String(o.to).replace(/<[^>]*>/g, '').slice(0, 80) : ''), by: o.byName || '', at: o.sentAt }); });
   (await db.collection('fmail').get()).docs.forEach(d => { const r = dec(d.data()); if (!r || r.del || !inDay(r.at || r.date)) return; add(r.tx, { k: 'fmail', t: `File email from ${String(r.from || '').replace(/<.*>/, '').replace(/"/g, '').trim() || 'someone'}: ${r.subject || ''}`, by: '', at: r.at || r.date }); });
   const chatN = {}; let teamChat = 0; const teamBy = {};
@@ -573,7 +575,7 @@ async function eodBuild(day) {
   });
   const G = Object.entries(groups).map(([agent, files]) => ({ agent, files: files.sort((a, b) => b.items.length - a.items.length), n: files.reduce((s, x) => s + x.items.length, 0) }))
     .sort((a, b) => a.agent === 'No agent' ? 1 : b.agent === 'No agent' ? -1 : b.n - a.n || a.agent.localeCompare(b.agent));
-  const out = { day, at: Date.now(), groups: G, tot, people, team: { chat: teamChat, by: Object.keys(teamBy) } };
+  const out = { day, at: Date.now(), from: start, to: end, groups: G, tot, people, team: { chat: teamChat, by: Object.keys(teamBy) } };
   await db.doc('eod/' + day).set(enc(out));
   return out;
 }
@@ -581,21 +583,23 @@ const eodCounts = c => [['task', '✅', 'task'], ['email', '📤', 'email'], ['f
 function eodEmail(E, name) {
   const tm = ms => new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
   const T = E.tot || {}; const head = `${T.files || 0} file${T.files === 1 ? '' : 's'} touched · ${eodCounts(T) || 'no updates'}`;
+  const span = E.from && E.from < ptDayStart(E.day) ? 'since the last update (' + new Date(E.from).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ')' : 'today (' + fmtD(E.day) + ')';
   const file = x => `<div style="margin:8px 0 10px 10px;padding-left:10px;border-left:3px solid #d0d5dd"><a href="${APP_URL}/#v=detail&tx=${encodeURIComponent(x.tx)}" style="color:#175cd3;text-decoration:none;font-weight:bold">${escH(x.addr)}</a>${x.status ? ` <span style="color:#667085;font-size:12px">${escH(x.status)}</span>` : ''}<ul style="margin:4px 0 0;padding-left:16px">${x.items.slice(0, 8).map(it => `<li style="margin:2px 0;font-size:13px">${EOD_ICON[it.k] || '•'} ${escH(it.t)}<span style="color:#98a2b3">${it.by ? ' · ' + escH(it.by) : ''}${it.at ? ' · ' + tm(it.at) : ''}</span></li>`).join('')}${x.items.length > 8 ? `<li style="color:#667085;font-size:13px;list-style:none">+${x.items.length - 8} more in TC Desk</li>` : ''}</ul></div>`;
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:640px"><p>Hi ${escH(name)}, here's what happened in TC Desk today (${escH(fmtD(E.day))}).</p><p style="color:#475467">${escH(head)}${E.team && E.team.chat ? ` · 💬 ${E.team.chat} Team chat message${E.team.chat === 1 ? '' : 's'}` : ''}</p>${(E.groups || []).map(g => `<h3 style="margin:18px 0 2px;font-size:15px">${escH(g.agent)} <span style="color:#667085;font-weight:normal;font-size:13px">${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${g.n} update${g.n === 1 ? '' : 's'}</span></h3>${g.files.map(file).join('')}`).join('') || '<p>Nothing was done in TC Desk today.</p>'}<p style="margin-top:18px"><a href="${APP_URL}/#v=outbox" style="color:#175cd3">See it all in TC Desk →</a></p><p style="color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → End of day update.</p></div>`;
-  const text = `Here's what happened in TC Desk today (${fmtD(E.day)}).\n${head}\n\n` + (E.groups || []).map(g => `${g.agent}\n` + g.files.map(x => `  ${x.addr}\n` + x.items.slice(0, 8).map(it => `   - ${it.t}${it.by ? ' (' + it.by + ')' : ''}`).join('\n')).join('\n')).join('\n\n');
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:640px"><p>Hi ${escH(name)}, here's what happened in TC Desk ${escH(span)}.</p><p style="color:#475467">${escH(head)}${E.team && E.team.chat ? ` · 💬 ${E.team.chat} Team chat message${E.team.chat === 1 ? '' : 's'}` : ''}</p>${(E.groups || []).map(g => `<h3 style="margin:18px 0 2px;font-size:15px">${escH(g.agent)} <span style="color:#667085;font-weight:normal;font-size:13px">${g.files.length} file${g.files.length === 1 ? '' : 's'} · ${g.n} update${g.n === 1 ? '' : 's'}</span></h3>${g.files.map(file).join('')}`).join('') || '<p>Nothing was done in TC Desk today.</p>'}<p style="margin-top:18px"><a href="${APP_URL}/#v=outbox" style="color:#175cd3">See it all in TC Desk →</a></p><p style="color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → End of day update.</p></div>`;
+  const text = `Here's what happened in TC Desk ${span}.\n${head}\n\n` + (E.groups || []).map(g => `${g.agent}\n` + g.files.map(x => `  ${x.addr}\n` + x.items.slice(0, 8).map(it => `   - ${it.t}${it.by ? ' (' + it.by + ')' : ''}`).join('\n')).join('\n')).join('\n\n');
   return { html, text, head };
 }
 async function eodDaily(cfg) {
   const now = ptParts(); const ref = db.doc('srv/eod'); const st = (await ref.get()).data() || {};
   const req = await setting('eodnow');
-  if (req.at && req.at > (st.reqDone || 0)) { st.reqDone = req.at; await ref.set(st); try { await eodBuild(/^\d{4}-\d\d-\d\d$/.test(req.day || '') ? req.day : now.day); } catch (e) { console.error('eod build', e.message); } }
+  const prevAt = st.at && Date.now() - st.at < 8 * 864e5 ? st.at : 0; // when the last update went out
+  if (req.at && req.at > (st.reqDone || 0)) { st.reqDone = req.at; await ref.set(st); const rd = /^\d{4}-\d\d-\d\d$/.test(req.day || '') ? req.day : now.day; try { if (rd !== now.day) await eodBuild(rd); else if (st.last !== now.day) await eodBuild(now.day, prevAt || 0, prevAt ? Date.now() : 0); } catch (e) { console.error('eod build', e.message); } }
   const G = await setting('eod'); const forced = G.force && G.force !== st.forceDone;
   const BH = await setting('bizhours'); const bd = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5]; const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
   const hr = G.hour == null ? 17 : +G.hour;
   if (!forced && (G.on === false || now.hour !== hr || st.last === now.day || !bd.includes(wdN) || (BH.hol || []).includes(now.day))) return;
   await ref.set(Object.assign({}, st, forced ? { forceDone: G.force } : { last: now.day }, { at: Date.now() }));
-  const E = await eodBuild(now.day); const T = E.tot || {};
+  const E = await eodBuild(now.day, prevAt || 0, prevAt ? Date.now() : 0); const T = E.tot || {};
   // email to the people checked in Settings
   const box = mailboxOf(cfg); let sent = 0;
   if (box) {
