@@ -532,7 +532,7 @@ async function morningPush() {
   docs.forEach(x => { (by[x.name] = by[x.name] || []).push(x); });
   for (const name of Object.keys(by)) {
     const mine = items.filter(i => !i.w || i.w === name || i.w === '*'); const od = mine.filter(i => i.d < now.day).length, td = mine.filter(i => i.d === now.day).length;
-    await pushSend(by[name], {}, { title: '☀️ Good morning, ' + name, body: od || td ? `${od} overdue · ${td} due today` : 'Nothing overdue or due today.', tag: 'mp-' + now.day }, `${APP_URL}/#v=outbox`);
+    await pushSend(by[name], {}, { title: (now.hour < 12 ? '☀️ Good morning, ' : '📋 Daily summary, ') + name, body: od || td ? `${od} overdue · ${td} due today` : 'Nothing overdue or due today.', tag: 'mp-' + now.day }, `${APP_URL}/#v=outbox`);
   }
 }
 
@@ -744,7 +744,7 @@ async function driveBackup(cfg) {
   await ref.set(patch, { merge: true });
 }
 
-/* ---------- morning summary: overdue + due today, per team member ---------- */
+/* ---------- daily summary: overdue + due today, per team member, at the hour set in Settings ---------- */
 async function digestDaily(cfg) {
   const G = await setting('digest'); if (!G.on && !G.force) return;
   const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
@@ -762,6 +762,7 @@ async function digestDaily(cfg) {
   const mems = (await db.collection('members').get()).docs.map(d => dec(d.data())).filter(m => m && m.email && (G.who || {})[m.name] !== false);
   const fmt = d => { const x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); };
   const from = 'TC Desk <' + addrOf(splitList(cfg.from)[0] || box) + '>';
+  const greet = now.hour < 12 ? 'Good morning' : now.hour < 17 ? 'Good afternoon' : 'Good evening';
   let sent = 0;
   for (const m of mems) {
     const mine = items.filter(i => !i.w || i.w === m.name || i.w === '*');
@@ -769,9 +770,9 @@ async function digestDaily(cfg) {
     if (!od.length && !td.length && !up.length && !forced) continue;
     const li = i => `<li style="margin:3px 0"><a href="${APP_URL}/#v=detail&tx=${encodeURIComponent(i.x)}" style="color:#175cd3;text-decoration:none"><b>${escH(i.t)}</b></a>${i.c ? ' <span style="color:#6941c6;font-size:12px">critical date</span>' : ''}<br><span style="color:#667085;font-size:13px">${escH(i.a)} · ${fmt(i.d)}</span></li>`;
     const sec = (h, L, col) => L.length ? `<h3 style="margin:16px 0 4px;font-size:15px;color:${col}">${h} (${L.length})</h3><ul style="padding-left:18px;margin:0">${L.map(li).join('')}</ul>` : '';
-    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:600px"><p>Good morning ${escH(m.name)},</p>${od.length || td.length ? '' : '<p>Nothing overdue or due today.</p>'}${sec('Overdue', od, '#b42318')}${sec('Due today', td, '#b54708')}${ah ? sec('Look ahead: next ' + ah + ' business day' + (ah > 1 ? 's' : '') + ', through ' + fmt(lim), up, '#175cd3') : ''}<p style="margin-top:18px;color:#667085;font-size:12px">From TC Desk. Change who gets this under Settings → Morning summary email.</p></div>`;
-    const text = `Good morning ${m.name},\n\n` + (od.length ? 'Overdue:\n' + od.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') + '\n\n' : '') + (td.length ? 'Due today:\n' + td.map(i => `- ${i.t} (${i.a})`).join('\n') + '\n\n' : '') + (up.length ? 'Look ahead:\n' + up.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') : '');
-    await sendOne({ from, to: m.email, subject: `Morning summary · ${od.length} overdue, ${td.length} due today${ah ? ', ' + up.length + ' coming up' : ''}`, html, text, noCc: true }, '', cfg); sent++;
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828;max-width:600px"><p>${greet} ${escH(m.name)},</p>${od.length || td.length ? '' : '<p>Nothing overdue or due today.</p>'}${sec('Overdue', od, '#b42318')}${sec('Due today', td, '#b54708')}${ah ? sec('Look ahead: next ' + ah + ' business day' + (ah > 1 ? 's' : '') + ', through ' + fmt(lim), up, '#175cd3') : ''}<p style="margin-top:18px;color:#667085;font-size:12px">From TC Desk. Change who gets this, or the time, under Settings → Daily summary email.</p></div>`;
+    const text = `${greet} ${m.name},\n\n` + (od.length ? 'Overdue:\n' + od.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') + '\n\n' : '') + (td.length ? 'Due today:\n' + td.map(i => `- ${i.t} (${i.a})`).join('\n') + '\n\n' : '') + (up.length ? 'Look ahead:\n' + up.map(i => `- ${i.t} (${i.a}, ${fmt(i.d)})`).join('\n') : '');
+    await sendOne({ from, to: m.email, subject: `Daily summary · ${od.length} overdue, ${td.length} due today${ah ? ', ' + up.length + ' coming up' : ''}`, html, text, noCc: true }, '', cfg); sent++;
   }
   await ref.set(Object.assign({}, st, forced ? { forceDone: G.force } : { last: now.day }, { at: Date.now(), sent }));
   await db.doc('settings/digest').set(enc(Object.assign({}, G, { lastSent: Date.now() })));
@@ -785,6 +786,8 @@ async function sdDaily(cfg) {
   const due = x => { if (offToday) return false;
     const days = Array.isArray(x.days) && x.days.length ? x.days : [1, 2, 3, 4, 5]; const hour = +x.hour || 9;
     if (!x.auto || !days.includes(wdN) || now.hour < hour || now.hour >= hour + 3 || x.last === now.day) return false;
+    if (x.pause && now.day < x.pause) return false; // paused for a few days
+    if (x.chg) { const c = ptParts(new Date(x.chg)); if (c.day === now.day && c.hour >= hour) return false; } // list changed after today's send time: wait for the next send day
     if (x.last && dayDiff(now.day, x.last) < (+x.every || 1)) return false; return true;
   };
   const ready = x => (x.items || []).filter(it => x.force || !it.sent || dayDiff(now.day, it.sent) >= (+x.delay || 0));
