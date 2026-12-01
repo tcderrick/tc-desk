@@ -1133,7 +1133,7 @@ function renderTemplates(){if(S.tplKind==='settings')S.tplKind='email';if(S.tplK
 const DEFAULT_REVIEW={transaction:['All sections of the RPA and documents completed (initials and signatures)','Missing items requested from the other side (note them after the disclosures line in the ratified email)','Money added and critical dates (contract, acceptance, closing) entered','Credits or additional terms checked (RPA top of p.2, bottom of p.3) and added to notes','Contingency dates set up (combine insurance with loan if standard 17 days remains)','Checklist imported and assignments correct','Intro emails sent','Calendar invite created'],
  listing:['All sections of the RLA and documents completed (initials and signatures)','Start date and expiration date entered','Listing period A1, list price A2, commission C1, MLS E1 checked','MLSA reviewed (section D) and waiver expiration reminder set','Seller email and phone on file','Preferred escrow / pre-escrow opened','Compliance / property email added','Listing checklist imported']};
 const reviewList=k=>{const r=S.settings.find(x=>x.id==='review');return (r&&r[k])||DEFAULT_REVIEW[k]};
-const emailOk=v=>!v||/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(v).trim());
+const emailOk=v=>{if(!v)return true;const parts=String(v).split(/[,;]/).map(x=>x.trim().replace(/^.*<([^>]+)>$/,'$1').trim()).filter(Boolean);return parts.length>0&&parts.every(x=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(x))};
 function checks(tx){const f=tx.f,L=kindOf(tx)==='listing',out=[];const add=(lvl,msg,tab,field)=>out.push({lvl,msg,tab,field});
  const need=(k,label,tab='terms')=>{if(!String(f[k]||'').trim())add('bad',label+' is missing','terms',k)};
  need('address','Property address');need('city','City');
