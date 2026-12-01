@@ -143,13 +143,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/ws/$(w)/portal/$(request.resource.data.pid)).data.data.show.chat == true;
     }
 
-    // Roles: Derrick, or a teammate marked Admin, can change templates, phases and the team. Members can't.
+    // Roles: Derrick, or a teammate marked Admin, can change phases, fields and the team. Everyone on the team can change email, task, note, question and critical date templates.
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
       allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
       allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
-        && (!(col in ['emailTemplates', 'checklistTemplates', 'noteTemplates', 'phases', 'members', 'roles']) || isTAdmin())
-        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'contTpl', 'backup', 'fieldcfg', 'reqtpl', 'eod']) || isTAdmin());
+        && (!(col in ['phases', 'members', 'roles']) || isTAdmin())
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'fieldcfg', 'eod']) || isTAdmin());
     }
   }
 }

@@ -32,7 +32,9 @@ await no('alice cannot read the main TC Desk', getDoc(doc(a, 'transactions', 'ma
 await no('alice cannot write the main TC Desk', setDoc(doc(a, 'contacts', 'z'), { x: 1 }));
 await ok('main teammate reads the main TC Desk', getDoc(doc(t, 'transactions', 'main1')));
 await ok('member edits a deal', setDoc(doc(t, 'transactions', 'main2'), { f: { address: 'x' } }));
-await no('member cannot change templates', setDoc(doc(t, 'emailTemplates', 'e1'), { name: 'x' }));
+await ok('member changes email templates', setDoc(doc(t, 'emailTemplates', 'e1'), { name: 'x' }));
+await ok('member changes task templates', setDoc(doc(t, 'checklistTemplates', 'c1'), { name: 'x' }));
+await no('member cannot change phases', setDoc(doc(t, 'phases', 'p1'), { name: 'x' }));
 await no('member cannot change the team', setDoc(doc(t, 'members', 'm1'), { name: 'x' }));
 await no('member cannot make themselves admin', setDoc(doc(t, 'roles', T), { role: 'admin' }));
 await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'roles', T), { role: 'admin' }); });
@@ -108,7 +110,7 @@ await no('guest cannot read uploaded files', getDoc(doc(g, 'reqatt', 'tok123abc_
 await no('guest cannot list requests', getDocs(collection(g, 'areqpub')));
 await ok('agent lists their own requests', getDocs(query(collection(b, 'areqpub'), where('email', '==', B))));
 await no('agent cannot list someone else\'s requests', getDocs(query(collection(c, 'areqpub'), where('email', '==', B))));
-await no('member cannot change question templates', setDoc(doc(t, 'settings', 'reqtpl'), { qs: [] }));
+await ok('teammate changes question templates', setDoc(doc(t, 'settings', 'reqtpl'), { qs: [] }));
 // private analytics
 const adm = as('tc@derrick.club');
 await ok('admin saves an expense', setDoc(doc(adm, 'fin', 'exp_1'), { kind: 'exp', amount: 10 }));
