@@ -449,7 +449,7 @@ async function start(user) {
           m.atts[i].n = n; }
         await setDoc(doc(fs, (d._base || '') + 'pchat', id), m); };
       const getAtt = async (d, m, i) => { const a = (m.atts || [])[i]; if (!a || !a.n) throw new Error('missing'); let data = '';
-        for (let c = 0; c < a.n; c++) { const x = await getDoc(doc(fs, (d._base || '') + 'pchatatt', `${m.id}_${i}_${c}`)); if (x.exists()) data += x.data().d || ''; }
+        for (let c = 0; c < a.n; c++) { const x = await getDoc(doc(fs, (d._base || '') + 'pchatatt', `${m.id}_${i}_${c}`)); if (!x.exists()) throw new Error('file piece ' + c + ' not found'); data += x.data().d || ''; }
         const bin = atob(data); const u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
         const url = URL.createObjectURL(new Blob([u8], { type: a.type || 'application/octet-stream' }));
         const l = document.createElement('a'); l.href = url; l.download = a.name || 'file'; if (/^image\/|pdf$/.test(a.type || '')) { l.target = '_blank'; l.removeAttribute('download'); } document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
