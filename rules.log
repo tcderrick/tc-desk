@@ -1,0 +1,198 @@
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+npm warn deprecated json-ptr@3.1.1: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+npm warn deprecated uuid@9.0.1: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+[36m[1mi  emulators:[22m[39m Starting emulators: firestore
+[36m[1mi  emulators:[22m[39m Detected demo project ID "demo-tcdesk", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail.
+[33m[1m⚠ [22m[39m It appears you are running in a CI environment. You can avoid downloading the Firestore Emulator repeatedly by caching the /home/runner/.cache/firebase/emulators directory.
+[36m[1mi  firestore:[22m[39m downloading cloud-firestore-emulator-v1.22.0.jar...
+
+[36m[1mi  firestore:[22m[39m Firestore Emulator logging to [1mfirestore-debug.log[22m
+[32m[1m✔  firestore:[22m[39m Firestore Emulator was started in standard edition.
+[32m[1m✔  firestore:[22m[39m Firestore Emulator UI websocket is running on 9150.
+[36m[1mi [22m[39m Running script: [1mcd tests && node rules.test.mjs[22m
+PASS alice creates her workspace
+PASS carol creates her workspace
+[2026-12-01T00:55:10.855Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d04 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L106:24 for 'create' @ L106, false for 'create' @ L150, evaluation error at L109:24 for 'update' @ L109, false for 'update' @ L150, evaluation error at L116:24 for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'update' @ L119, false for 'update' @ L150
+PASS alice cannot create a second workspace
+[2026-12-01T00:55:10.900Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d06 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L106:24 for 'create' @ L106, false for 'create' @ L150, evaluation error at L109:24 for 'update' @ L109, false for 'update' @ L150, evaluation error at L116:24 for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150, false for 'create' @ L106, false for 'create' @ L150
+PASS teammate on the main team cannot create a workspace
+[2026-12-01T00:55:10.925Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d07 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L106, false for 'create' @ L150, false for 'update' @ L109, false for 'update' @ L150
+PASS xavier cannot create a workspace owned by someone else
+PASS alice writes a deal in her workspace
+PASS alice reads her deal
+PASS alice saves her own views
+PASS carol cannot read alice deals
+[2026-12-01T00:55:11.014Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d05 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L126:23 for 'create' @ L126, evaluation error at L126:23 for 'update' @ L126, false for 'create' @ L126
+PASS carol cannot write alice deals
+[2026-12-01T00:55:11.051Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d0b error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150
+PASS bob cannot add himself to alice workspace
+[2026-12-01T00:55:11.066Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d0c error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L116:24 for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150
+PASS bob cannot make himself owner of alice workspace
+PASS alice cannot read the main TC Desk
+[2026-12-01T00:55:11.086Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d08 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS alice cannot write the main TC Desk
+PASS main teammate reads the main TC Desk
+PASS member edits a deal
+PASS member changes email templates
+PASS member changes task templates
+PASS member changes phases
+PASS member changes fields
+[2026-12-01T00:55:11.156Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d0e error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L154:24 for 'delete' @ L154, false for 'delete' @ L154
+PASS member cannot delete a deal
+PASS member archives a deal (removes the copy left in Transactions)
+[2026-12-01T00:55:11.199Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d10 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS member cannot change the team
+[2026-12-01T00:55:11.211Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d11 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS member cannot make themselves admin
+PASS admin teammate changes templates
+PASS main teammate cannot read alice workspace
+PASS main teammate cannot read the ws record via the catch-all
+[2026-12-01T00:55:11.266Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d13 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150
+PASS main teammate cannot write wsmem via the catch-all
+[2026-12-01T00:55:11.284Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d14 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150
+PASS alice cannot invite as a full member directly
+PASS alice invites bob
+PASS invited bob cannot read deals yet
+PASS bob reads his invite
+[2026-12-01T00:55:11.326Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d15 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'update' @ L119, false for 'update' @ L150
+PASS alice cannot promote bob herself
+PASS bob accepts the invite
+PASS bob reads alice deals now
+PASS bob edits a deal
+[2026-12-01T00:55:11.359Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d17 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L116:24 for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'create' @ L116, false for 'create' @ L150
+PASS bob (member) cannot invite others
+[2026-12-01T00:55:11.369Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d18 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'update' @ L119, false for 'update' @ L150
+PASS bob cannot move himself to carol workspace
+[2026-12-01T00:55:11.379Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d19 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L116:24 for 'create' @ L116, false for 'create' @ L150, evaluation error at L119:24 for 'update' @ L119, false for 'update' @ L150, false for 'update' @ L119, false for 'update' @ L150
+PASS alice cannot steal carol from her workspace
+[2026-12-01T00:55:11.389Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d1a error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L121:24 for 'delete' @ L121, false for 'delete' @ L154, false for 'delete' @ L121, false for 'delete' @ L154
+PASS alice cannot delete carol membership
+PASS alice lists her team
+PASS carol cannot list alice team
+[2026-12-01T00:55:11.463Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d1b error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L111:24 for 'delete' @ L111, false for 'delete' @ L154, false for 'delete' @ L111, false for 'delete' @ L154
+PASS carol cannot close alice workspace
+[2026-12-01T00:55:11.471Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d1c error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L109:24 for 'update' @ L109, false for 'update' @ L150, false for 'update' @ L109, false for 'update' @ L150
+PASS alice cannot hand ownership to carol
+[2026-12-01T00:55:11.501Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d1d error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L106:24 for 'create' @ L106, false for 'create' @ L150, evaluation error at L109:24 for 'update' @ L109, false for 'update' @ L150, false for 'update' @ L109, false for 'update' @ L150
+PASS member cannot rewrite the workspace record
+PASS alice renames her workspace
+PASS alice shares a file with dave
+PASS alice shares a no-chat file with dave
+PASS dave finds his files across workspaces
+PASS dave cannot list everyone portal files
+PASS carol cannot read dave portal file
+PASS dave chats on his file
+[2026-12-01T00:55:11.605Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d20 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L126:23 for 'create' @ L126, evaluation error at L136:24 for 'create' @ L136, evaluation error at L126:23 for 'update' @ L126, Null value error. for 'create' @ L126, false for 'create' @ L136
+PASS dave cannot chat where chat is off
+[2026-12-01T00:55:11.619Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d21 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L126:23 for 'create' @ L126, false for 'create' @ L136, evaluation error at L126:23 for 'update' @ L126, Null value error. for 'create' @ L126, false for 'create' @ L136
+PASS dave cannot add extra fields to a chat message
+[2026-12-01T00:55:11.634Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d22 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L126:23 for 'create' @ L126, false for 'create' @ L136, evaluation error at L126:23 for 'update' @ L126, Null value error. for 'create' @ L126, false for 'create' @ L136
+PASS dave cannot pose as the team
+PASS dave reads his chat
+PASS dave cannot read deals
+PASS alice reads dave chat in her workspace
+PASS bob leaves the team
+[2026-12-01T00:55:11.676Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d23 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L111:24 for 'delete' @ L111, false for 'delete' @ L154, false for 'delete' @ L111, false for 'delete' @ L154
+PASS bob cannot close alice workspace
+PASS carol closes her own workspace
+PASS carol can no longer read her old workspace
+PASS bob cannot read deals after leaving
+PASS guest hands in a code
+[2026-12-01T00:55:11.750Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d26 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L58, false for 'create' @ L150, false for 'update' @ L150
+PASS guest cannot hand in a code as someone else
+[2026-12-01T00:55:11.761Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d27 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L58, false for 'create' @ L150, false for 'update' @ L150
+PASS guest cannot add extra fields
+PASS guest waits on an answer that is not there yet
+PASS guest reads its own answer
+PASS guest cannot read another answer
+PASS guest cannot read codes
+PASS teammate cannot read codes
+PASS teammate cannot read sign-in answers
+PASS guest asks for a code
+[2026-12-01T00:55:11.843Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d2b error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS member cannot change business days
+[2026-12-01T00:55:11.853Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d2c error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS member cannot change the sending setup
+PASS member can still save the morning summary data
+PASS member can still save their signature
+PASS member can read team settings
+PASS admin changes business days
+PASS guest opens a request by its link
+PASS guest hands in answers
+[2026-12-01T00:55:11.919Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d29 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L73:24 for 'create' @ L73, Property email_verified is undefined on object. for 'create' @ L150, Property email_verified is undefined on object. for 'update' @ L150, false for 'create' @ L73, Property email_verified is undefined on object. for 'create' @ L150
+PASS guest cannot answer a request that does not exist
+PASS guest uploads a file for the request
+[2026-12-01T00:55:11.942Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d30 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L78, Property email_verified is undefined on object. for 'create' @ L150, Property email_verified is undefined on object. for 'update' @ L150, false for 'create' @ L78, Property email_verified is undefined on object. for 'create' @ L150
+PASS guest cannot upload under another request
+PASS guest cannot read uploaded files
+PASS guest cannot list requests
+PASS agent lists their own requests
+PASS agent cannot list someone else's requests
+PASS teammate changes question templates
+PASS admin saves an expense
+PASS admin reads expenses
+PASS admin saves a check photo
+PASS teammate cannot read expenses
+[2026-12-01T00:55:12.025Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d2d error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L85, false for 'create' @ L150, false for 'update' @ L85, false for 'update' @ L150
+PASS teammate cannot write earnings
+PASS teammate cannot read check photos
+PASS outsider cannot read expenses
+PASS teammate reads the activity log
+PASS teammate reads the end of day update
+[2026-12-01T00:55:12.071Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d35 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L150, false for 'update' @ L150
+PASS teammate cannot write the activity log
+[2026-12-01T00:55:12.079Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d36 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L150, false for 'update' @ L150
+PASS teammate cannot change the end of day update
+PASS outsider cannot read the activity log
+[2026-12-01T00:55:12.095Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d37 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L150
+PASS member cannot change end of day settings
+PASS member asks for a fresh end of day build
+PASS member sends a test notification
+PASS client cannot read someone else's portal file
+[2026-12-01T00:55:12.139Z]  @firebase/firestore: Firestore (11.10.0): GrpcConnection RPC 'Write' stream 0x55045d3a error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L39, evaluation error at L150:32 for 'create' @ L150, evaluation error at L150:32 for 'update' @ L150, false for 'create' @ L39, false for 'create' @ L150
+PASS client cannot add a portal file under another email
+PASS teammate reads portal files
+
+107 passed, 0 failed
+[32m[1m✔ [22m[39m Script exited successfully (code 0)
+[36m[1mi  emulators:[22m[39m Shutting down emulators.
+[36m[1mi  firestore:[22m[39m Stopping Firestore Emulator
+[36m[1mi  hub:[22m[39m Stopping emulator hub
+[36m[1mi  logging:[22m[39m Stopping Logging Emulator
+EXIT 0
