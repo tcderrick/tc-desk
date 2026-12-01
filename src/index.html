@@ -659,6 +659,7 @@ body:has(#modal:not(.hidden)) #tcBub{display:none!important}
 .rghost{position:fixed;top:-200px;left:-200px;z-index:99999!important;padding:4px 10px;border-radius:12px;background:#175cd3;color:#fff;font:600 13px system-ui,sans-serif;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.3)}
 .obsearch{margin:0 0 14px}.obsearch input{width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px}
 @media (max-width:760px){#app{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}body:has(#app textarea:focus) .mininav,body:has(#app textarea:focus) #tcBub,body:has(#app textarea:focus) .uchip,body:has(#app input[type=text]:focus) .mininav,body:has(#app input[type=text]:focus) #tcBub,body:has(#app input[type=text]:focus) .uchip,body:has(#tcBub textarea:focus) .mininav,body:has(#tcBub textarea:focus) .uchip{display:none!important}}
+@media (max-width:860px){.pchat{grid-template-columns:minmax(0,1fr)!important}}.pcmain,.pchat>*,.pcmsgs,.pcmsgs>*{min-width:0;max-width:100%}.pcmsgs{overflow-wrap:anywhere}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
