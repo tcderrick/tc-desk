@@ -1419,6 +1419,7 @@ async function pdfText(file,onp){const pdf=await pdfjsLib.getDocument({data:awai
   const t=lines.join('\n').trim();out+=`\n\n=== ${file.name} page ${p} ===\n`+t;
   if(t.length<80&&imgs.length<16){const vp=page.getViewport({scale:1.3});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;imgs.push(await new Promise(r=>cv.toBlob(r,'image/jpeg',.7)))}}
  return {text:out,imgs}}
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented)return;const m=document.getElementById('modal');if(!m||m.classList.contains('hidden'))return;e.preventDefault();m.classList.add('hidden')});
 function aiModal(html){const m=$('#modal');m.onkeydown=null;m.innerHTML=`<div class="mbox" style="max-width:900px;width:94%;max-height:88vh;overflow:auto">${html}</div>`;m.classList.remove('hidden');let down=null;m.onmousedown=e=>{down=e.target};m.onclick=e=>{if(e.target.dataset.m==='no'||(e.target===m&&down===m)){m.classList.add('hidden')}};return m}
 async function aiRetry(fn,onRetry){for(let n=1;;n++){try{return await fn()}catch(e){const m=String((e&&(e.message||e.code))||e);if(n>=3||!/503|502|500|429|deadline|overloaded|unavailable|fetch-error|timed? ?out|ECONNRESET/i.test(m))throw e;if(onRetry)onRetry(n+1);await new Promise(r=>setTimeout(r,n*4000))}}}
 async function readContract(files){const tx=getTx();if(!tx)return;const L=kindOf(tx)==='listing';const sample=window.claude&&window.claude.use?await window.claude.use('sample'):null;
