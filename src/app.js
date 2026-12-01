@@ -1739,6 +1739,7 @@ app.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if
  case 'pt-sel':S.ptSel=b.dataset.e;if(S.view==='chat')renderChat();else renderTab();break;
  case 'pt-send':ptSend(tx);break;
  case 'p-view':pViewModal(tx);break;
+ case 'p-audit':pAudit();break;
  case 'p-ahide':case 'p-showhid':case 'su-add':case 'su-done':case 'p-atog':case 'p-aall':case 'p-ctog':case 'p-allow':case 'p-blockall':case 'p-vw':case 'p-aprev':case 'p-ainv':case 'p-ablock':case 'p-save':case 'p-copy':case 'p-inv':case 'p-invall':case 'p-block':case 'p-rm':case 'p-prev':case 'p-add':case 'ws-rm':portalAct(a,b);break;
  case 'fmc-send':case 'fmc-del':case 'fm-filt':case 'fm-view':case 'fm-who':case 'fm-done':case 'fm-sel':case 'fm-copy':case 'fm-sync':case 'fm-dl':case 'fm-adel':case 'fm-del':fmAct(a,b,tx);break;
  case 'em-repc':{const p0=emParts(tx);if(!p0||!p0.rc)break;const e0=p0.e,ov=p0.rc.v;if(b.dataset.v)e0.repc=b.dataset.v;else delete e0.repc;const nv=dualRC(tx,e0,emSrc(e0)).v;
