@@ -297,7 +297,7 @@ exports.chatPush = onDocumentCreated({ document: 'chat/{id}', memory: '256MiB' }
   const docs = (await pushDocs('chat')).filter(x => notMe(x, m.by, m.byLogin)); if (!docs.length) return;
   const team = !m.txId || m.txId === '__team'; const addr = team ? '' : await addrOfTx(m.txId);
   await pushSend(docs, { tx: team ? '' : m.txId }, { title: '💬 ' + String(m.by || 'Team') + (team ? ' · Team chat' : addr ? ' · ' + addr : ''), body: String(m.text || '📎 Attachment').slice(0, 180), tag: 'ch-' + ev.params.id },
-    team ? `${APP_URL}/#v=chat` : `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=summary`);
+    team ? `${APP_URL}/#v=chat&ct=__team` : `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=summary`);
 });
 
 // Push kinds a device only gets when it turns them on (the rest are on unless turned off).
