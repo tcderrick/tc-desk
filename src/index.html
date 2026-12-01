@@ -658,6 +658,7 @@ body:has(#modal:not(.hidden)) #tcBub{display:none!important}
 .rchip[data-dk]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}body.rdragging,body.rdragging *{cursor:grabbing!important;user-select:none!important}.rchip.rdrag{opacity:.4}.rbox.rover{outline:2px dashed #175cd3;outline-offset:2px;border-radius:8px}
 .rghost{position:fixed;top:-200px;left:-200px;z-index:99999!important;padding:4px 10px;border-radius:12px;background:#175cd3;color:#fff;font:600 13px system-ui,sans-serif;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.3)}
 .obsearch{margin:0 0 14px}.obsearch input{width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px}
+@media (max-width:760px){#app{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}body:has(textarea:focus) .mininav,body:has(textarea:focus) #tcBub,body:has(input[type=text]:focus) .mininav,body:has(input[type=text]:focus) #tcBub{display:none!important}}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
