@@ -2796,6 +2796,8 @@ function pData(tx,g,email){const sh=pcfg().show[g]||{};const f=tx.f;const k=kind
  return d}
 function pOn(){return !!(db&&window.TCD_HOSTED&&db.collection&&db.collection('portal').doc('x').get)}
 const pTimers={};
+/* Once after loading, re-send portal views for files with an RPA/RLA, so ones saved before it was shown by default reach the portal without anyone editing the file. */
+setInterval(()=>{try{if(S._ctrSwept||!S.loaded||!pOn())return;S._ctrSwept=1;let k=0;S.tx.forEach(t=>{if(t&&t.f&&ctrOn(t.f.ctr)&&!isArchTx(t)){setTimeout(()=>{try{pQueue(t)}catch(e){}},(k++)*400)}})}catch(e){}},5000);
 function pQueue(tx){if(!tx||!pOn())return;const c=pcfg();if(!c.on&&!(tx.portal&&tx.portal.was))return;clearTimeout(pTimers[tx.id]);pTimers[tx.id]=setTimeout(()=>portalSync(tx).catch(e=>console.warn('portal',e)),2500)}
 async function portalSync(tx,force){if(!pOn()||!tx)return 0;const idxRef=db.collection('portalidx').doc(tx.id);let idx=null;try{idx=await idxRef.get()}catch(e){return 0}const sent=Object.assign({},(idx&&idx.sent)||{});
  const live=pPeople(tx).filter(p=>p.on);const want={};let n=0;
