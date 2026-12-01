@@ -143,13 +143,20 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/ws/$(w)/portal/$(request.resource.data.pid)).data.data.show.chat == true;
     }
 
-    // Roles: Derrick, or a teammate marked Admin, can change phases, fields and the team. Everyone on the team can change email, task, note, question and critical date templates.
+    // Roles: Derrick, or a teammate marked Admin, can change the team list and roles, delete deals, and change team-wide settings. Everyone else can change templates, phases and fields.
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
       allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
-      allow write: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
-        && (!(col in ['phases', 'members', 'roles']) || isTAdmin())
-        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'fieldcfg', 'eod']) || isTAdmin());
+      allow create, update: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
+        && (!(col in ['members', 'roles']) || isTAdmin())
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'eod']) || isTAdmin());
+      // Deleting a deal is for admins. Moving a deal between Transactions and Archive (the copy already exists in the other place) is fine for anyone.
+      allow delete: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
+        && (!(col in ['members', 'roles']) || isTAdmin())
+        && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'eod']) || isTAdmin())
+        && (!(col in ['transactions', 'archive']) || isTAdmin()
+          || (col == 'transactions' && exists(/databases/$(database)/documents/archive/$(docId)))
+          || (col == 'archive' && exists(/databases/$(database)/documents/transactions/$(docId))));
     }
   }
 }

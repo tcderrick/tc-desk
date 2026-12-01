@@ -34,7 +34,11 @@ await ok('main teammate reads the main TC Desk', getDoc(doc(t, 'transactions', '
 await ok('member edits a deal', setDoc(doc(t, 'transactions', 'main2'), { f: { address: 'x' } }));
 await ok('member changes email templates', setDoc(doc(t, 'emailTemplates', 'e1'), { name: 'x' }));
 await ok('member changes task templates', setDoc(doc(t, 'checklistTemplates', 'c1'), { name: 'x' }));
-await no('member cannot change phases', setDoc(doc(t, 'phases', 'p1'), { name: 'x' }));
+await ok('member changes phases', setDoc(doc(t, 'phases', 'p1'), { name: 'x' }));
+await ok('member changes fields', setDoc(doc(t, 'settings', 'fieldcfg'), { transaction: {} }));
+await no('member cannot delete a deal', deleteDoc(doc(t, 'transactions', 'main2')));
+await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'archive', 'main2'), { f: { address: 'x' } }); });
+await ok('member archives a deal (removes the copy left in Transactions)', deleteDoc(doc(t, 'transactions', 'main2')));
 await no('member cannot change the team', setDoc(doc(t, 'members', 'm1'), { name: 'x' }));
 await no('member cannot make themselves admin', setDoc(doc(t, 'roles', T), { role: 'admin' }));
 await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'roles', T), { role: 'admin' }); });
