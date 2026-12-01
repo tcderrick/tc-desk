@@ -708,11 +708,14 @@ const chatFor=id=>S.chat.filter(m=>m.txId===id).sort((a,b)=>(a.at||0)-(b.at||0))
 const seenAt=id=>((LS.chatSeen||{})[id])||0;
 const snapAt=id=>{const o=S._snapIds||{};return id in o?o[id]:(isMarked(id)?0:seenAt(id))};
 function seenVisible(id){if(id===TEAMCHAT&&S._bubOpen&&document.visibilityState==='visible')return true;if(document.visibilityState!=='visible'||(document.hasFocus&&!document.hasFocus()))return false;
- const el=S.view==='chat'?document.querySelector('#pcMsgs,#ptmsgs'):S.view==='detail'&&S.tab==='summary'&&S.txId===id?document.querySelector('#cList'):S.view==='detail'&&S.tab==='pchat'?document.querySelector('#ptmsgs'):null;
+ const el=S.view==='chat'?document.querySelector('#pcMsgs,#ptmsgs,.ptmsgs'):S.view==='detail'&&S.tab==='summary'&&S.txId===id?document.querySelector('#cList'):S.view==='detail'&&S.tab==='pchat'?document.querySelector('#ptmsgs,.ptmsgs,.ptgrid,.ptmain,.ptbody'):S.view==='portal'?document.querySelector('#ptmsgs,.ptmsgs')||document.body:null;
  if(!el)return S.view==='chat';const r=el.getBoundingClientRect();return r.bottom>40&&r.top<window.innerHeight-40&&r.height>0}
 // Something counts as read only once it's actually on screen in a window you're looking at. Until then it waits.
-function markSeen(id){if(!seenVisible(id)){S._seenWait=id;return}if(S._seenWait===id)S._seenWait=null;markSeen0(id)}
-['focus','visibilitychange','scroll'].forEach(ev=>(ev==='visibilitychange'?document:window).addEventListener(ev,()=>{const id=S._seenWait;if(!id)return;clearTimeout(S._swT);S._swT=setTimeout(()=>{if(S._seenWait===id&&seenVisible(id)){S._seenWait=null;markSeen0(id);try{refreshChatBadge()}catch(e){}}},400)},{passive:true}));
+function markSeen(id){if(!seenVisible(id)){S._seenWait=id;
+  // often called while the page is still being drawn: look again once it's on screen
+  clearTimeout(S._swT2);S._swT2=setTimeout(()=>{if(S._seenWait===id&&seenVisible(id)){S._seenWait=null;markSeen0(id);seenAfter()}},350);return}if(S._seenWait===id)S._seenWait=null;markSeen0(id)}
+function seenAfter(){try{refreshChatBadge()}catch(e){}try{const t=getTx();const b=document.querySelector('.tabs [data-tab="pchat"]');if(t&&b&&typeof ptTabLabel==='function')b.innerHTML=ptTabLabel(t)}catch(e){}}
+['focus','visibilitychange','scroll'].forEach(ev=>(ev==='visibilitychange'?document:window).addEventListener(ev,()=>{const id=S._seenWait;if(!id)return;clearTimeout(S._swT);S._swT=setTimeout(()=>{if(S._seenWait===id&&seenVisible(id)){S._seenWait=null;markSeen0(id);seenAfter()}},400)},{passive:true}));
 function markSeen0(id){S._snapIds=S._snapIds||{};if(!(id in S._snapIds))S._snapIds[id]=isMarked(id)?0:seenAt(id);LS.chatSeen=LS.chatSeen||{};LS.chatSeen[id]=Date.now();saveLS();syncPrefs();seenPush()}
 // What you've read follows you (your sign-in email), not the device: kept in chatseen/<email> and merged across devices.
 function seenMerge(o){if(!o)return false;LS.chatSeen=LS.chatSeen||{};let ch=false;Object.keys(o).forEach(k=>{if((+o[k]||0)>(LS.chatSeen[k]||0)){LS.chatSeen[k]=+o[k];ch=true}});if(ch)saveLS();return ch}
