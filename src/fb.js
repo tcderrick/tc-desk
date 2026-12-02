@@ -389,10 +389,14 @@ async function start(user) {
   shell('<p class="mut">Loading…</p>');
   if (!admin) {
     let ok = false;
-    try { ok = (await getDoc(doc(fs, 'logins', email))).exists() } catch (e) { ok = false }
+    // Ask for all three at once so the portal opens faster (the answers that aren't needed are ignored).
+    const pLogin = getDoc(doc(fs, 'logins', email)), pMem = getDoc(doc(fs, 'wsmem', email));
+    const pPortal = getDocs(query(collectionGroup(fs, 'portal'), where('email', '==', email)));
+    pLogin.catch(() => {}); pMem.catch(() => {}); pPortal.catch(() => {});
+    try { ok = (await pLogin).exists() } catch (e) { ok = false }
     if (!ok) {
       // Another TC's workspace? (their own, one they joined, or an invite to answer)
-      let mem = null; try { const m0 = await getDoc(doc(fs, 'wsmem', email)); mem = m0.exists() ? m0.data() : null; } catch (e) { console.warn('wsmem', e); }
+      let mem = null; try { const m0 = await pMem; mem = m0.exists() ? m0.data() : null; } catch (e) { console.warn('wsmem', e); }
       if (mem && (mem.role === 'owner' || mem.role === 'member')) return enterWs(user, email, mem);
       const pre0 = suPending();
       if (!mem && pre0 && pre0.role === 'tc' && pre0.name) {
@@ -403,7 +407,7 @@ async function start(user) {
       // Not on a team: show the client portal (only files shared with this email, from any TC's workspace).
       let docs = [];
       const pdocs = sn => sn.docs.map(d => Object.assign({ id: d.id, _base: d.ref.parent.parent ? d.ref.parent.parent.path + '/' : '' }, dec(d.data())));
-      try { docs = pdocs(await getDocs(query(collectionGroup(fs, 'portal'), where('email', '==', email)))); }
+      try { docs = pdocs(await pPortal); }
       catch (e) { console.warn('portal group', e); try { docs = pdocs(await getDocs(query(collection(fs, 'portal'), where('email', '==', email)))); } catch (e2) { console.warn('portal', e2); } }
       if (mem && mem.role === 'invited') {
         const join = await new Promise(res => {
