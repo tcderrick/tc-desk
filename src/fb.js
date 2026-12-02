@@ -448,10 +448,11 @@ async function start(user) {
           for (let c = 0; c < n; c++) { const pid = `${id}_${i}_${c}`; await setDoc(doc(fs, (d._base || '') + 'pchatatt', pid), { id: pid, email, mid: id, d: data.slice(c * CH, (c + 1) * CH) }); }
           m.atts[i].n = n; }
         await setDoc(doc(fs, (d._base || '') + 'pchat', id), m); };
-      const getAtt = async (d, m, i) => { const a = (m.atts || [])[i]; if (!a || !a.n) throw new Error('missing'); let data = '';
+      const getAtt = async (d, m, i, o) => { const a = (m.atts || [])[i]; if (!a || !a.n) throw new Error('missing'); let data = '';
         for (let c = 0; c < a.n; c++) { const x = await getDoc(doc(fs, (d._base || '') + 'pchatatt', `${m.id}_${i}_${c}`)); if (!x.exists()) throw new Error('file piece ' + c + ' not found'); data += x.data().d || ''; }
         const bin = atob(data); const u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
-        const url = URL.createObjectURL(new Blob([u8], { type: a.type || 'application/octet-stream' }));
+        const blob = new Blob([u8], { type: a.type || 'application/octet-stream' }); if (o && o.blob) return blob;
+        const url = URL.createObjectURL(blob);
         const l = document.createElement('a'); l.href = url; l.download = a.name || 'file'; if (/^image\/|pdf$/.test(a.type || '')) { l.target = '_blank'; l.removeAttribute('download'); } document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
       if (!window.tcdPortal) await new Promise(res => { const sc = document.createElement('script'); sc.src = '/portalview.js?v=' + (window.TCD_BUILD || ''); sc.onload = res; sc.onerror = res; document.body.appendChild(sc); });
       const view = window.tcdPortal ? window.tcdPortal($('#app'), docs, email, { msgs, send, getAtt }) : null;
