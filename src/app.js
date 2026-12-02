@@ -1661,6 +1661,9 @@ function summaryHTML(tx,opt={}){const LST=kindOf(tx)==='listing';const f=LST?tx.
  const repB=f.side==='Buyer';const repTC=repB?'btc':'ltc',othTC=repB?'ltc':'btc';const my=myTC();const agFor=b=>[f[b?'ba_name':'la_name'],f[b?'bca_name':'lca_name']].filter(Boolean).join(' and ');const base=n=>String(n||'').replace(/\s+for\s+.*$/i,'').trim();
  const tcLine=(nm,b)=>{const a=agFor(b);return `<div>${esc(nm)}${a?' for '+esc(a):''}</div>`};const RP=PARTY[repTC],OP=PARTY[othTC];
  const tcs=[tri(repTC,tcLine(base(f[RP.name])||my.name||'TC Team',repB),'',ln('Direct',f[RP.phone]||my.phone)+ln('Email',f[RP.email]||my.email)),f[OP.name]?tri(othTC,tcLine(base(f[OP.name]),!repB),f[OP.company]?`<div>${esc(f[OP.company])}</div>`:'',ln('Direct',f[OP.phone])+ln('Email',f[OP.email])):''].filter(Boolean);
+ /* Second TCs (added with "+ Add a second TC") go right under that side's TC. */
+ const tc2=(p,isRep)=>(tx.extra||[]).filter(x=>x.role===plabel(tx,p)).map(x=>{const c=S.contacts.find(y=>y.id===x.cid)||{};const nm=c.name||x.name||'';if(!nm&&!c.email)return '';return tri('x',tcLine(base(nm),isRep),c.company?`<div>${esc(c.company)}</div>`:'',ln('Direct',c.phone||c.office)+ln('Email',c.email))}).filter(Boolean);
+ {const a=tc2(repTC,repB),b=tc2(othTC,!repB);tcs.splice(1,0,...a);tcs.push(...b)}
  if(LST){const sc=sumCol(tx);const two=(a,b)=>{const A=kv(a),B=kv(b);return A||B?`<div class="two">${A||'<div></div>'}${B||'<div></div>'}</div>`:''};
   const lms=tx.checklist.filter(i=>i.ms).map(i=>({label:i.text,d:i.done?(i.doneAt||itemDue(tx,i)):itemDue(tx,i),done:i.done})).filter(x=>x.d);
   const ldates=[['Agreement date',f.list_date],['First look',f.first_look],['Photos',f.photos_date],['Live date',f.live_date],['Expiration',f.expiration]].filter(x=>x[1]).map(x=>({label:x[0],d:x[1]})).concat(lms);
@@ -2811,7 +2814,9 @@ function pExtras(tx){const side=kindOf(tx)==='listing'?'Seller':(tx.f.side||'Buy
  return {p,group:g,role:r,name:c.name||'',company:c.company||'',email:String(c.email||'').split(/[,;]/)[0].trim(),phone:c.phone||c.office||''}}).filter(Boolean)}
 function pPeople(tx){const c=pcfg();const P=tx.portal||{};const out=new Map();const team=pTeam();
  const side=kindOf(tx)==='listing'?'Seller':(tx.f.side||'Buyer');const repOf=p=>side==='Dual'||((p==='ba'||p==='bca')&&side==='Buyer')||((p==='la'||p==='lca')&&side==='Seller');
- (PORDER[kindOf(tx)]||[]).forEach(p=>{let g=PGRP[p];const Pp=PARTY[p];if(!g||!Pp)return;if(g==='agent')g=repOf(p)?'rep':'oth';pEmails(tx.f[Pp.email]).forEach(e=>{if(!out.has(e))out.set(e,{email:e,name:tx.f[Pp.name]||'',group:g,role:plabel(tx,p),src:'file'})})});
+ (PORDER[kindOf(tx)]||[]).forEach(p=>{let g=PGRP[p];const Pp=PARTY[p];if(!g||!Pp)return;if(g==='agent')g=repOf(p)?'rep':'oth';pEmails(tx.f[Pp.email]).forEach(e=>{if(!out.has(e))out.set(e,{email:e,name:tx.f[Pp.name]||'',group:g,role:plabel(tx,p),src:'file'})});
+   /* Agents' assistants get their own login with the same view as their agent (change it per person on the Portal tab). */
+   if(PGRP[p]==='agent'){const ct=S.contacts.find(x=>x.id===tx.f[p+'_cid']);const A=asstsOf(ct).map(a=>({name:a.name,email:a.email}));if(tx.f[p+'_asst_email'])A.push({name:tx.f[p+'_asst_name']||'',email:tx.f[p+'_asst_email']});A.forEach(a=>pEmails(a.email).forEach(e=>{if(!out.has(e))out.set(e,{email:e,name:a.name||'',group:g,role:plabel(tx,p)+"'s assistant",src:'file',asst:1})}))}});
  pExtras(tx).forEach(x=>{const e=x.email.toLowerCase();if(e&&x.group&&!out.has(e))out.set(e,{email:e,name:x.name,group:x.group,role:x.role,src:'file'})});
  (P.extra||[]).forEach(x=>{const e=String(x.email||'').toLowerCase();if(e)out.set(e,{email:e,name:x.name||'',group:x.group||'client',role:'Added by you',src:'added'})});
 const G=P.grp||{};out.forEach(x=>{if(G[x.email]&&PG[G[x.email]]){x.auto=x.group;x.group=G[x.email]}});
