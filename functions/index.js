@@ -825,7 +825,7 @@ async function sdDaily(cfg) {
       const text = `${q.hi == null ? 'Hello,\n\n' : q.hi ? q.hi + '\n\n' : ''}${q.msg || ''}\n\n${q.addr || ''}:\n${its.map(it => '- ' + it.name + (it.note ? '\n  ' + it.note : '')).join('\n')}\n\nThank you`;
       if (!splitList(q.to).length) throw new Error('No one to send it to');
       await sendOne({ to: q.to, cc: q.cc || '', subject: q.subject, html, text, files }, '', cfg);
-      try { const oid = 'sd_' + d.id + '_' + Date.now(); await db.doc('outbox/' + oid).set(enc({ id: oid, txId: q.txId || String(d.id).replace(/_(oth|us)$/, ''), name: 'Document reminder', addr: q.addr || '', st: 'sent', sentAt: Date.now(), at: Date.now(), subject: q.subject || '', to: q.to || '', cc: q.cc || '', html, text, att: [], attNames: files.map(f => f.name), byName: 'Automatic', by: '', srv: true, logged: true, sd: true })); } catch (e) { console.error('sd log', e.message); }
+      try { const oid = 'sd_' + d.id + '_' + Date.now(); await db.doc('outbox/' + oid).set(enc({ id: oid, txId: q.txId || String(d.id).replace(/_(oth|us)$/, ''), name: 'Document reminder', addr: q.addr || '', st: 'sent', sentAt: Date.now(), at: Date.now(), subject: q.subject || '', to: q.to || '', cc: q.cc || '', html, text, att: [], attNames: files.map(f => f.name), byName: 'Automatic', by: '', srv: true, logged: true, sd: true, sdItems: its.map(it => it.id).filter(Boolean) })); } catch (e) { console.error('sd log', e.message); }
     } catch (e) { console.error('sent docs', d.id, e.message); await d.ref.update({ err: e.message, last: q.last || '' }).catch(() => {}); }
   }
 }
