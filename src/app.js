@@ -1021,13 +1021,13 @@ function sdMail(tx,side){const c=sdCfg(tx,side),o=side==='oth'?sdOther(tx):sdOur
  const li=items.map(d=>`<li style="margin:4px 0"><b>${esc(d.name)}</b> <span style="color:#667085">(${d.word} ${esc(d.sentS)})</span>${d.note?`<br><span style="color:#475467">${esc(d.note).replace(/\n/g,'<br>')}</span>`:''}</li>`).join('');
  return {to:c.to,cc:c.cc,subject:String(c.subj||'').trim()?String(c.subj).trim().replace(/\{address\}/gi,addr):sdSubjDef(tx,side),head,tail,items,html:head+`<ul style="margin-top:4px">${li}</ul>`+tail,hi,msg,addr,word:side==='oth'?'sent':'requested'}}
 /* Preview of the next automatic Send docs email: works out the day it goes out (same rules as the server) and shows only the documents that will be on it. */
-function sdNext(tx,side){const c=sdCfg(tx,side);const o=(S._sdq||{})[tx.id+'_'+side]||{};const days=Array.isArray(c.days)&&c.days.length?c.days:[1,2,3,4,5];const hour=+c.hour||9;const BD=bizDays(),HOL=bizHol();const pause=sdUntil(tx);
+function sdNextPv(tx,side){const c=sdCfg(tx,side);const o=(S._sdq||{})[tx.id+'_'+side]||{};const days=Array.isArray(c.days)&&c.days.length?c.days:[1,2,3,4,5];const hour=+c.hour||9;const BD=bizDays(),HOL=bizHol();const pause=sdUntil(tx);
  const dd=(a,b)=>Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/864e5);const now=new Date();const today=iso(now);
  for(let k=0;k<45;k++){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+k);const ds=iso(d);const wd=d.getDay();
   if(k===0&&(now.getHours()>=hour||o.last===today))continue;if(!days.includes(wd)||!BD.includes(wd)||HOL.includes(ds))continue;if(pause&&ds<pause)continue;
   if(o.last&&dd(ds,o.last)<(+c.every||1))continue;return {day:ds,hour}}return null}
 function sdPreview(tx,side){const c=sdCfg(tx,side);const m=sdMail(tx,side);if(tx.sdHold===true){toast('Reminders are paused for this file');return}
- const nx=sdNext(tx,side);const dd=(a,b)=>Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/864e5);const delay=+c.delay||0;
+ const nx=sdNextPv(tx,side);const dd=(a,b)=>Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/864e5);const delay=+c.delay||0;
  const ready=nx?m.items.filter(it=>!it.sent||dd(nx.day,it.sent)>=delay):[];const later=nx?m.items.filter(it=>!ready.includes(it)):[];
  const li=ready.map(d=>`<li style="margin:4px 0"><b>${esc(d.name)}</b> <span style="color:#667085">(${d.word} ${esc(d.sentS)})</span>${d.note?`<br><span style="color:#475467">${esc(d.note).replace(/\n/g,'<br>')}</span>`:''}</li>`).join('');
  const when=nx?`${fmtS(nx.day)} at ${nx.hour===12?'12 PM':nx.hour>12?(nx.hour-12)+' PM':nx.hour+' AM'}`:'';
