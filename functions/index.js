@@ -294,6 +294,13 @@ async function addrOfTx(id) { const t = await txFor(id); return ((t && t.f) || {
 exports.chatPush = onDocumentCreated({ document: 'chat/{id}', memory: '256MiB' }, async ev => {
   const m = ev.data && dec(ev.data.data()); if (!m || !m.text && !(m.atts || []).length) return;
   if (Date.now() - (m.at || m.createdAt || Date.now()) > 10 * 60e3) return;
+  // Direct chat (dm:<a>|<b>): only the other person's devices.
+  if (String(m.txId || '').startsWith('dm:')) {
+    const mem = String(m.txId).slice(3).split('|'); const by = String(m.byLogin || '').toLowerCase();
+    const dd = (await pushDocs('chat')).filter(x => { const e = String(x.email || '').toLowerCase(); return e && mem.includes(e) && e !== by && notMe(x, m.by, m.byLogin); });
+    await pushSend(dd, { tx: '' }, { title: '👤 ' + String(m.by || 'Team'), body: String(m.text || '📎 Attachment').slice(0, 180), tag: 'ch-' + ev.params.id }, `${APP_URL}/#v=chat&ct=${encodeURIComponent(m.txId)}`);
+    return;
+  }
   const docs = (await pushDocs('chat')).filter(x => notMe(x, m.by, m.byLogin)); if (!docs.length) return;
   const team = !m.txId || m.txId === '__team'; const addr = team ? '' : await addrOfTx(m.txId);
   await pushSend(docs, { tx: team ? '' : m.txId }, { title: '💬 ' + String(m.by || 'Team') + (team ? ' · Team chat' : addr ? ' · ' + addr : ''), body: String(m.text || '📎 Attachment').slice(0, 180), tag: 'ch-' + ev.params.id },
