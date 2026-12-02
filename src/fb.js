@@ -152,13 +152,16 @@ async function verifyCode(email, isNew, code) {
   const fail = m => { otpBusy = false; codeScreen(email, isNew, m) };
   let unsub = null, timer = null;
   try {
-    const a = await signInAnonymously(auth); const id = rid2();
+    // The check runs on the separate in-memory connection too; only the final sign-in uses the page's own login.
+    const S2 = signinConn();
+    const a = await signInAnonymously(S2.a2); const id = rid2();
     const res = await new Promise((ok, no) => {
       timer = setTimeout(() => no(new Error('timeout')), 30000);
-      unsub = onSnapshot(doc(fs, 'otpres', id), s => { if (s.exists()) ok(s.data()) }, no);
-      setDoc(doc(fs, 'otpchk', id), { uid: a.user.uid, email, code, at: Date.now() }).catch(no);
+      setDoc(doc(S2.f2, 'otpchk', id), { uid: a.user.uid, email, code, at: Date.now() }).then(() => {
+        unsub = onSnapshot(doc(S2.f2, 'otpres', id), s => { if (s.exists()) ok(s.data()) }, no);
+      }).catch(no);
     });
-    clearTimeout(timer); unsub && unsub();
+    clearTimeout(timer); unsub && unsub(); signOut(S2.a2).catch(() => {});
     if (res.ok && res.token) {
       localStorage.removeItem('tcdCodeFor'); localStorage.removeItem('tcdLinkEmail');
       if (btn) btn.textContent = 'Signing in…';
