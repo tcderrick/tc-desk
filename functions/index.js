@@ -894,7 +894,8 @@ exports.portalFirst = onDocumentCreated({ document: 'portalseen/{email}', memory
 
 /* ---------- sign-in links sent from the team address ---------- */
 const LINK_ORIGINS = ['https://app.derrick.club', 'https://tc-desk.web.app', 'https://tc-desk.firebaseapp.com'];
-exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB' }, async ev => {
+// Kept warm (one idle copy) so sign-in codes go out in seconds instead of waiting for a cold start.
+exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB', minInstances: 1 }, async ev => {
   const r = ev.data && ev.data.data(); if (!r) return;
   try {
     const email = String(r.email || '').trim().toLowerCase();
@@ -937,7 +938,7 @@ exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB
    The guest writes otpchk/{id} with the code; we check it and answer in otpres/{id} with a one-time sign-in token. */
 const otpKey = email => require('crypto').createHash('sha256').update('k:' + email).digest('hex').slice(0, 40);
 const otpHash = (email, code) => require('crypto').createHash('sha256').update(email + ':' + code + ':' + PROJECT).digest('hex');
-exports.otpCheck = onDocumentCreated({ document: 'otpchk/{id}', memory: '256MiB', timeoutSeconds: 60 }, async ev => {
+exports.otpCheck = onDocumentCreated({ document: 'otpchk/{id}', memory: '256MiB', timeoutSeconds: 60, minInstances: 1 }, async ev => {
   const r = ev.data && ev.data.data(); if (!r) return; const id = ev.params.id; const res = db.doc('otpres/' + id);
   const answer = o => res.set(Object.assign({ uid: r.uid, at: Date.now() }, o));
   try {

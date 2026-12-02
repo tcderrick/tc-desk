@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut, reauthenticateWithPopup, linkWithPopup,
   sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, signInAnonymously, signInWithCustomToken,
-  setPersistence, browserLocalPersistence
+  setPersistence, browserLocalPersistence, initializeAuth, inMemoryPersistence
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot,
@@ -108,6 +108,8 @@ function signupScreen(msg) {
 // Email sign-in: the server emails a 6-digit code (good for 10 minutes) that the person pastes here.
 const CODE_MS = 10 * 60e3;
 const rid2 = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+let _sc = null;
+function signinConn() { if (_sc) return _sc; const app2 = initializeApp(firebaseConfig, 'signin'); const a2 = initializeAuth(app2, { persistence: inMemoryPersistence }); const f2 = initializeFirestore(app2, { ignoreUndefinedProperties: true }); _sc = { a2, f2 }; return _sc; }
 function codePending() { try { const p = JSON.parse(localStorage.getItem('tcdCodeFor') || 'null'); return p && Date.now() - p.at < CODE_MS ? p : null } catch (e) { return null } }
 async function sendLink(email, isNew) {
   linkBusy = true;
@@ -115,13 +117,16 @@ async function sendLink(email, isNew) {
   localStorage.setItem('tcdCodeFor', JSON.stringify({ email, isNew: !!isNew, at: Date.now() }));
   codeScreen(email, isNew, '', true);
   const st = t => { const el = document.getElementById('lnkSt'); if (el) el.textContent = t; };
+  // The request goes through a separate, in-memory connection: no waiting on the page's saved offline data, and other open TC Desk tabs aren't signed out.
+  const t0 = Date.now(); const S2 = signinConn();
   try {
-    const a = await signInAnonymously(auth);
-    await setDoc(doc(fs, 'linkreq', rid2()), { uid: a.user.uid, email, url: location.origin + '/', at: Date.now(), mode: 'code' });
-    await signOut(auth);
-    st('Sent. It can take a minute, so check spam too.');
+    const a = await signInAnonymously(S2.a2);
+    await setDoc(doc(S2.f2, 'linkreq', rid2()), { uid: a.user.uid, email, url: location.origin + '/', at: Date.now(), mode: 'code' });
+    signOut(S2.a2).catch(() => {});
+    console.info('code request sent in', Date.now() - t0, 'ms');
+    st('Sent. It usually arrives within a few seconds. Check spam if you don\'t see it.');
   } catch (e) {
-    try { if (auth.currentUser && auth.currentUser.isAnonymous) await signOut(auth); } catch (e2) {}
+    try { if (S2.a2.currentUser) await signOut(S2.a2); } catch (e2) {}
     linkBusy = false; localStorage.removeItem('tcdCodeFor');
     (isNew ? signupScreen : loginScreen)('Could not send the code: ' + esc(e.code || e.message));
   }
