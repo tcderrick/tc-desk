@@ -947,8 +947,8 @@ async function mailRuleSweep() {
   for (const d of rules.docs) {
     if (Date.now() - t0 > 90e3) break;
     const r = dec(d.data()); if (!r.login || !r.thread || !r.tx) continue;
-    // conversations quiet for 45 days stop being checked
-    if ((r.last || r.at || 0) < Date.now() - 45 * 864e5) { await d.ref.delete().catch(() => {}); continue; }
+    // conversations quiet for 5 days stop being checked
+    if ((r.last || r.at || 0) < Date.now() - 5 * 864e5) { await d.ref.delete().catch(() => {}); continue; }
     try { const n = await mailThreadFile(r.login, r.thread, r.tx, true); if (n) { try { await mailLabel(r.login, r.thread, r.tx, r.label); } catch (e) {} await d.ref.set({ last: Date.now() }, { merge: true }); } }
     catch (e) { if (e.status === 404 || /not found/i.test(e.message)) await d.ref.delete().catch(() => {}); else console.warn('mail rule', e.message); }
   }
@@ -969,7 +969,7 @@ async function fmMsgidFill(cfg) {
   await ref.set({ cur: sn.docs[sn.docs.length - 1].id }, { merge: true });
 }
 const _cid = { v: '', at: 0 };
-exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
+exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
   const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
   // the service account's client ID never changes: look it up once an hour, not every minute
   if (!_cid.v || Date.now() - _cid.at > 3600e3) { try { const info = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + await saToken())).json(); _cid.v = info.azp || info.aud || ''; _cid.at = Date.now(); } catch (e) {} }
