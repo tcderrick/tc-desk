@@ -1308,7 +1308,7 @@ function chatScroll(){const l=$('#cList');if(l)l.scrollTop=l.scrollHeight}
   const vv=window.visualViewport;
   /* iPhone scrolls the whole page up when the keyboard opens. Put it back so the top bar stays, and size the chat to the space above the keyboard. */
   if(mob&&((vv&&vv.offsetTop>1)||window.scrollY>1))window.scrollTo(0,0);
-  const bottom=mob&&vv?vv.offsetTop+vv.height:innerHeight;const h=Math.max(mob?220:320,Math.round(bottom-el.getBoundingClientRect().top-(mob?8:14)));if(h!==fitH){fitH=h;de.style.setProperty('--pch',h+'px')}};
+  const kbOpen=mob&&vv&&innerHeight-vv.height>150;/* iPhone's floating bar above the keyboard (↑ ↓ ✓) sits over the page, so leave room for it */const bottom=mob&&vv?vv.offsetTop+vv.height-(kbOpen?58:0):innerHeight;const h=Math.max(mob?220:320,Math.round(bottom-el.getBoundingClientRect().top-(mob?8:14)));if(h!==fitH){fitH=h;de.style.setProperty('--pch',h+'px')}};
  /* Keep the top bar where it is: center the current page's button only when the bar is new or the page changed, not on every redraw. */
  /* Coming back to the app with the keyboard still up can leave iPhone reporting the wrong screen size, which hides Send. Close the keyboard when leaving, and re-measure on return. */
  document.addEventListener('visibilitychange',()=>{if(document.hidden){const a=document.activeElement;if(a&&/TEXTAREA|INPUT/.test(a.tagName)&&innerWidth<=860)a.blur()}else{fitH=0}});
@@ -3647,6 +3647,10 @@ document.addEventListener('keydown',e=>{if(S.view!=='mail')return;const t=e.targ
 
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-mailopen]');if(!b)return;e.preventDefault();e.stopPropagation();const id=b.dataset.mailopen;const M=MV();
  S.view='mail';M.sel=id;if(!window.tcdMail.readReady()){render();return}if(!M.th[id]){try{M.th[id]=mailParse(await window.tcdMail.gget('threads/'+id+'?format=full'));if(!M.list.includes(id))M.list.unshift(id)}catch(er){toast('Could not open it in Mail: '+(er.message||er))}}render();window.scrollTo(0,0)},true);
+/* Phones: keep the Team chat bubble's panel and its typing box above the keyboard */
+(function(){const vv=window.visualViewport;if(!vv||!('ontouchstart' in window))return;const fit=()=>{const P=document.getElementById('tcBubP');if(!P||P.classList.contains('hidden'))return;const kb=innerHeight-vv.height>150;
+ if(!kb){P.style.cssText='';return}const top=vv.offsetTop+8;const h=Math.max(200,vv.height-16-58);P.style.cssText=`position:fixed;top:${top}px;bottom:auto;left:8px;right:8px;width:auto;height:${h}px`;const L=P.querySelector('.bubmsgs');if(L)L.scrollTop=L.scrollHeight};
+ vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit);document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='bubIn')setTimeout(fit,300)});document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='bubIn')setTimeout(fit,300)})})();
 /* Critical dates: +1d next to Follow up on */
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fuplus]');if(!b)return;e.preventDefault();const inp=b.parentElement.querySelector('input[data-cf="fu"]');if(!inp)return;
  const base=inp.value||today();const d=new Date(base+'T12:00:00');d.setDate(d.getDate()+1);inp.value=d.toISOString().slice(0,10);inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))},true);

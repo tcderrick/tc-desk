@@ -868,6 +868,21 @@ html.dark .mlthread{background:#1b1d22}
 .mllg{display:flex;align-items:center}.mllg .mlnav{flex:1;min-width:0}
 .mlcar{width:18px;flex:none;border:0;background:none;color:#98a2b3;font-size:11px;cursor:pointer;padding:0}
 .mlbody{border-top:0}.mlfr{border-radius:0 0 8px 8px}
+/* phone: opened milestone, tighter */
+@media (max-width:760px){
+ table.cdt2 tr.mopen{gap:6px 10px!important;padding:8px 10px!important}
+ table.cdt2 tr.mopen td[data-l]::before{font-size:10.5px!important;margin-bottom:1px!important}
+ table.cdt2 tr.mopen .cdcode{padding-left:4px!important;font-size:11px;margin:-2px 0 0}
+ table.cdt2 tr.mopen .cdcode *{font-size:11px}
+ table.cdt2 tr.mopen input,table.cdt2 tr.mopen select{height:34px!important;min-height:34px!important;font-size:14px!important}
+ table.cdt2 tr.mopen input[type=date]{line-height:32px}
+ table.cdt2 tr.mopen .fuplus{height:34px!important}
+ table.cdt2 tr.mopen td[data-l="Deadline"]{font-size:12.5px;line-height:1.35}
+ table.cdt2 tr.mopen td.cdact{margin-top:-4px}
+ table.cdt2 tr.mopen td.cdact .ib{padding:2px 6px}
+ table.cdt2 tr.mopen .cdlbl{font-size:15px!important}
+}
+@media (max-width:760px){table.cdt2 tr.mopen{position:relative}table.cdt2 tr.mopen td.cdact{position:absolute!important;top:6px;right:8px;margin:0!important;width:auto!important}table.cdt2 tr.mopen td:first-child{padding-right:70px!important}}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
