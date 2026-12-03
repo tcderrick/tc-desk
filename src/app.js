@@ -542,7 +542,7 @@ function datesTab(tx){const rows=tx.cont.filter(c=>c.k!=='coe');return `<div cla
   <td data-l="Counted as"><div class="cdrule"><input class="cddays" data-c="${c.id}" data-cf="days" inputmode="numeric" value="${esc(c.from==='coe'?Math.abs(+c.days||0)||'':c.days)}" placeholder="–"><select data-c="${c.id}" data-cf="rule"><option value="acc" ${cdRule(c)==='acc'?'selected':''}>after acc.</option><option value="accb" ${cdRule(c)==='accb'?'selected':''}>biz days after</option><option value="coe" ${cdRule(c)==='coe'?'selected':''}>before COE</option></select></div></td>
   <td id="cd-${c.id}" data-l="Deadline">${cdDeadCell(tx,c)}</td>
   <td data-l="Extended to / ETA"><input type="date" data-c="${c.id}" data-cf="date" value="${esc(c.date||'')}" title="Leave blank to use the contract deadline"></td>
-  <td data-l="Follow up on"><input type="date" data-c="${c.id}" data-cf="fu" value="${esc(c.fu||'')}" title="Doesn't change the deadline. Moves the reminder and the overdue alert."></td>
+  <td data-l="Follow up on"><input type="date" data-c="${c.id}" data-cf="fu" value="${esc(c.fu||'')}" title="Doesn't change the deadline. Moves the reminder and the overdue alert."><button type="button" class="fuplus" data-fuplus="${c.id}" title="Push the follow up one day later (starts from tomorrow if empty)">+1d</button></td>
   <td data-l="Status"><select class="cdsel cd-${st==='open'&&c.sent?'sent':st}" data-c="${c.id}" data-cf="st"><option value="open" ${st==='open'&&!c.sent?'selected':''}>Open</option><option value="__rename">✎ Rename…</option><option value="sent" ${st==='open'&&c.sent?'selected':''} title="Sent out for signatures, not signed yet">Sent</option><option value="done" ${st==='done'?'selected':''}>Done</option><option value="waived" ${st==='waived'?'selected':''}>Waived</option><option value="na" ${st==='na'?'selected':''}>N/A</option></select></td>
   <td data-l="Completed on">${st==='done'?`<input type="date" data-c="${c.id}" data-cf="doneOn" value="${esc(c.doneOn||'')}" title="The day it was actually completed">`:'<span class="mut small">–</span>'}</td>
   <td class="cdact">${st==='open'?`<button class="ib" data-act="cd-email" data-id="${c.id}" title="Follow up on this date by email">✉</button>`:''}<button class="ib" data-act="cont-del" data-id="${c.id}" title="Remove row">✕</button></td></tr>`}).join('')}
@@ -3336,6 +3336,9 @@ function fmMentionToast(){const n=fmMyName().toLowerCase();if(!n)return;S._fmMen
  if(S._fmMenSeen===null){S._fmMenSeen=new Set(all.map(a=>a[0]));return}const nw=all.filter(a=>!S._fmMenSeen.has(a[0]));nw.forEach(a=>S._fmMenSeen.add(a[0]));
  if(nw.length){const [,m,x]=nw[nw.length-1];const t=getTx(x.tx);toast(`💬 ${m.by} mentioned you on ${t?(t.f.address||'a deal'):'a deal'}: ${String(m.text).slice(0,80)}`)}}
 
+/* Critical dates: +1d next to Follow up on */
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fuplus]');if(!b)return;e.preventDefault();const inp=b.parentElement.querySelector('input[data-cf="fu"]');if(!inp)return;
+ const base=inp.value||today();const d=new Date(base+'T12:00:00');d.setDate(d.getDate()+1);inp.value=d.toISOString().slice(0,10);inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))},true);
 function fmShowBody(){document.querySelectorAll('.fmview[data-id]').forEach(v=>{if(!v.querySelector('iframe')&&!v._ld){v._ld=1;fmShowOne(v)}})}
 async function fmShowOne(v){if(!v)return;const id=v.dataset.id;if(!v.querySelector('iframe'))v.style.minHeight=Math.round(Math.max(420,window.innerHeight*0.7))+'px';S._fmBody=S._fmBody||{};let b=S._fmBody[id];
  if(!b){try{b=await db.collection('fmbody').doc(id).get()}catch(e){b=null}b=b||{html:'',text:''};S._fmBody[id]=b}
