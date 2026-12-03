@@ -883,6 +883,27 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
     const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
     const tok = await mailToken(login, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
     const base = `https://gmail.googleapis.com/gmail/v1/users/me/threads/${r.thread}`;
+    if (r.act === 'unfile') {
+      // wrong deal: stop auto-filing, take this mailbox's copies of the thread off the deal, remove the property label
+      await db.doc('mailrule/' + (login + '_' + r.thread).replace(/[^\w.@+-]/g, '_')).delete().catch(() => {});
+      const t = await gmail(login, `threads/${r.thread}?format=minimal`);
+      for (const m of (t.messages || [])) {
+        const fr = db.doc('fmail/' + m.id); const s = await fr.get(); if (!s.exists) continue;
+        const x = dec(s.data()); if (String(x.login || '').toLowerCase() === login && (!r.tx || x.tx === r.tx)) await fr.delete();
+      }
+      const cfg = await setting('sending');
+      if (cfg.fmDoneProp && r.tx) { const tx = await txFor(r.tx); const nm = propLabel(String(cfg.fmDonePropParent || '').trim(), ((tx && tx.f) || {}).address);
+        if (nm) { try { const id = await gmLabelId(tok, nm, login); await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify({ removeLabelIds: [id] }) }); } catch (e) { console.warn('unfile label', e.message); } } }
+      await ref.delete(); return;
+    }
+    if (r.act === 'mod') {
+      // labels / move to: add and remove Gmail labels (new label names are created first)
+      const add = (r.add || []).filter(Boolean).map(String); for (const nm of (r.addNames || [])) { if (String(nm || '').trim()) add.push(await gmLabelId(tok, nm, login)); }
+      const rm = (r.rm || []).filter(Boolean).map(String).filter(x => !add.includes(x));
+      const res = await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify({ addLabelIds: add, removeLabelIds: rm }) });
+      if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (e) {} if (/invalid label|not found/i.test(m)) await db.doc('srv/gmlabel').set({ names: {} }, { mergeFields: ['names'] }); throw new Error(m || 'Gmail ' + res.status); }
+      await ref.delete(); return;
+    }
     const body = { archive: { removeLabelIds: ['INBOX', 'UNREAD'] }, read: { removeLabelIds: ['UNREAD'] }, unread: { addLabelIds: ['UNREAD'] }, inbox: { addLabelIds: ['INBOX'] } }[r.act];
     const res = r.act === 'trash' ? await fetch(base + '/trash', { method: 'POST', headers: H }) : await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify(body || {}) });
     if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error(m || 'Gmail ' + res.status); }
