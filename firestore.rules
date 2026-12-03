@@ -144,14 +144,18 @@ service cloud.firestore {
     }
 
     // Roles: Derrick, or a teammate marked Admin, can change the team list and roles, delete deals, and change team-wide settings. Everyone else can change templates, phases and fields.
+    // Mail tab: only you can ask the server to file from, or change, your own Gmail.
+    match /mailfile/{id} { allow read: if isTeam(); allow create: if isTeam() && request.resource.data.login == em(); }
+    match /mailact/{id} { allow read: if isTeam(); allow create: if isTeam() && request.resource.data.login == em(); }
+    match /mailrule/{id} { allow read: if isTeam(); allow delete: if isTeam() && resource.data.login == em(); }
     function isTAdmin() { return isAdmin() || (isTeam() && exists(/databases/$(database)/documents/roles/$(em())) && get(/databases/$(database)/documents/roles/$(em())).data.role == 'admin'); }
     match /{col}/{docId} {
-      allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt']) && isTeam();
-      allow create, update: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
+      allow read: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'mailfile', 'mailact', 'mailrule']) && isTeam();
+      allow create, update: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod', 'mailfile', 'mailact', 'mailrule']) && isTeam()
         && (!(col in ['members', 'roles']) || isTAdmin())
         && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'eod']) || isTAdmin());
       // Deleting a deal is for admins. Moving a deal between Transactions and Archive (the copy already exists in the other place) is fine for anyone.
-      allow delete: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod']) && isTeam()
+      allow delete: if !(col in ['logins', 'ws', 'wsmem', 'otp', 'otpchk', 'otpres', 'fin', 'finatt', 'act', 'eod', 'mailfile', 'mailact', 'mailrule']) && isTeam()
         && (!(col in ['members', 'roles']) || isTAdmin())
         && (col != 'settings' || !(docId in ['bizhours', 'digest', 'titlefmt', 'sending', 'sumcolors', 'mytc', 'emcolors', 'backup', 'eod']) || isTAdmin())
         && (!(col in ['transactions', 'archive']) || isTAdmin()

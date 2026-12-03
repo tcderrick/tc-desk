@@ -235,20 +235,20 @@ let _teamMails = { at: 0, set: new Set() };
    Reopened → the label comes off and it goes back to the inbox. Settings → Sending → "When a file email is marked done".
    Needs the same gmail.modify scope as below. */
 const GM_MOD = 'https://www.googleapis.com/auth/gmail.modify';
-async function gmLabelId(tok, name) {
+async function gmLabelId(tok, name, box) {
   name = String(name || '').trim().replace(/\/+$/, ''); if (!name) return '';
-  const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {};
-  if (map[name]) return map[name];
+  const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; const ck = String(box || '').toLowerCase() + '|' + name;
+  if (map[ck]) return map[ck];
   const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
   const L = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: H })).json();
   let lb = (L.labels || []).find(x => x.name.toLowerCase() === name.toLowerCase());
   if (!lb) {
     // make the parent first so Gmail shows the new label nested under it
-    if (name.includes('/')) await gmLabelId(tok, name.slice(0, name.lastIndexOf('/')));
+    if (name.includes('/')) await gmLabelId(tok, name.slice(0, name.lastIndexOf('/')), box);
     const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }) });
     lb = await r.json(); if (!r.ok) throw new Error((lb.error || {}).message || 'Could not create the label ' + name);
   }
-  const st2 = (await ref.get()).data() || {}; await ref.set({ names: Object.assign({}, st2.names || {}, { [name]: lb.id }) }, { merge: true });
+  const st2 = (await ref.get()).data() || {}; await ref.set({ names: Object.assign({}, st2.names || {}, { [ck]: lb.id }) }, { merge: true });
   return lb.id;
 }
 // What to do in Gmail when a File email is marked done (Settings → Sending). Defaults match the first version.
@@ -267,15 +267,15 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
   if (!b || !a || a.del) return; // new mail is handled when it's filed
   const was = !!b.done, now = !!a.done; if (was === now) return;
   const cfg = await setting('sending'); const D = fmDoneCfg(cfg); if (!D || D.act === 'off') return;
-  const box = mailboxOf(cfg); if (!box) return;
+  const box = a.login || mailboxOf(cfg); if (!box) return;
   let tok; try { tok = await mailToken(box, [GM_MOD]); } catch (e) { await status({ archErr: 'To change done file emails in Gmail, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
   const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
   const base = a.thread ? `https://gmail.googleapis.com/gmail/v1/users/me/threads/${a.thread}` : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ev.params.id}`;
   const call = async (path, body) => { const r = await fetch(base + path, { method: 'POST', headers: H, body: body ? JSON.stringify(body) : undefined }); if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} throw new Error(m || 'Gmail ' + r.status); } };
   try {
     const ids = [];
-    if (D.label.trim()) ids.push(await gmLabelId(tok, D.label));
-    if (D.prop) { const tx = await txFor(a.tx); const nm = propLabel(D.parent, ((tx && tx.f) || {}).address); if (nm) ids.push(await gmLabelId(tok, nm)); }
+    if (D.label.trim()) ids.push(await gmLabelId(tok, D.label, box));
+    if (D.prop) { const tx = await txFor(a.tx); const nm = propLabel(D.parent, ((tx && tx.f) || {}).address); if (nm) ids.push(await gmLabelId(tok, nm, box)); }
     if (now) {
       const rm = []; if (D.read) rm.push('UNREAD'); if (D.act === 'archive' || D.act === 'trash') rm.push('INBOX');
       if (ids.length || rm.length) await call('/modify', { addLabelIds: ids, removeLabelIds: rm });
@@ -325,9 +325,18 @@ async function importOne(box, id) {
   let codes = await dealCodes(); if (!found.some(c => codes[c]) && Date.now() - codeCache.at > 30e3) { codeCache.at = 0; codes = await dealCodes(); }
   const k = found.find(c => codes[c]); const hit = k && codes[k];
   if (!hit) return null;
+  return importFull(box, id, hit, {});
+}
+// Copy one Gmail message (from the team mailbox, or a teammate's own mailbox when they file it from the Mail tab) onto a deal.
+async function importFull(box, id, hit, extra) {
+  extra = extra || {};
   if ((await db.doc('fmail/' + id).get()).exists) return null;
   const m = await gmail(box, `messages/${id}?format=full`);
+  if ((m.labelIds || []).includes('DRAFT')) return null;
   const hd = {}; ((m.payload && m.payload.headers) || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
+  // the same email already filed on this deal (e.g. it reached the team mailbox too)
+  const mid0 = String(hd['message-id'] || '').trim();
+  if (mid0) { const dup = await db.collection('fmail').where('msgid', '==', mid0).limit(3).get(); if (dup.docs.some(d => { const x = dec(d.data()); return x.tx === hit.id && !x.del; })) return null; }
   const o = walk(m.payload, { html: '', text: '', atts: [] }); const atts = [];
   for (let i = 0; i < o.atts.length; i++) {
     const a = o.atts[i]; const meta = { name: a.name, type: a.type, size: a.size, n: 0 };
@@ -350,9 +359,10 @@ async function importOne(box, id) {
   try { const fa = addrOf(hd.from); let ours = fa && fa === String(box).toLowerCase();
     if (!ours && fa) { if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) }; ours = _teamMails.set.has(fa); }
     if (ours) rec.done = { by: 'Sent by the team', at: Date.now(), auto: true }; } catch (e) { console.warn('ours', e.message); }
+  Object.assign(rec, extra.rec || {});
   await db.doc('fmail/' + id).set(rec);
   // Keep the team inbox clean: once filed, take the copy out of the Inbox (it stays in All Mail / Sent and on the deal).
-  try { await fmSkipInbox(box, id, rec, hd); } catch (e) { console.warn('skip inbox', e.message); }
+  if (!extra.rec || !extra.rec.login) { try { await fmSkipInbox(box, id, rec, hd); } catch (e) { console.warn('skip inbox', e.message); } }
   return { rec, addr: hit.addr };
 }
 /* ---------- push helpers: each device picks which kinds it gets (push/{token}.types[kind] === false turns one off) ---------- */
@@ -835,6 +845,62 @@ exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', ti
     await ref.set({ done: true, n, at: Date.now() }, { merge: true });
   } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200), at: Date.now() }, { merge: true }); }
 });
+/* ---------- Mail tab: a teammate files an email from their OWN Gmail onto a deal ----------
+   The app writes mailfile/{id} = { login, thread, msg, tx, auto } (rules: login must be the writer's own address).
+   The server reads that person's mailbox (domain-wide access), copies every message of the thread onto the deal's
+   File email tab, adds the property label in their Gmail (Settings → Sending), and with auto keeps filing new replies. */
+async function mailThreadFile(login, thread, txId, onlyNew) {
+  const tx = await txFor(txId); if (!tx) throw new Error('That deal was not found');
+  const hit = { id: txId, addr: (tx.f || {}).address || '' };
+  const t = await gmail(login, `threads/${thread}?format=minimal`); let n = 0;
+  for (const m of (t.messages || [])) {
+    if ((m.labelIds || []).includes('DRAFT')) continue;
+    if (onlyNew && (await db.doc('fmail/' + m.id).get()).exists) continue;
+    try { const r = await importFull(login, m.id, hit, { rec: { login, via: 'mail' } }); if (r) n++; } catch (e) { console.warn('mail file', m.id, e.message); }
+  }
+  return n;
+}
+async function mailLabel(login, thread, txId) {
+  const cfg = await setting('sending'); if (!cfg.fmDoneProp) return;
+  const tx = await txFor(txId); const nm = propLabel(String(cfg.fmDonePropParent || '').trim(), ((tx && tx.f) || {}).address); if (!nm) return;
+  const tok = await mailToken(login, [GM_MOD]); const id = await gmLabelId(tok, nm, login);
+  await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [id] }) });
+}
+exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB', timeoutSeconds: 300 }, async ev => {
+  const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
+  try {
+    const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
+    const n = await mailThreadFile(login, r.thread, r.tx, false);
+    if (r.auto) await db.doc('mailrule/' + (login + '_' + r.thread).replace(/[^\w.@+-]/g, '_')).set({ login, thread: r.thread, tx: r.tx, by: r.by || '', at: Date.now(), subject: r.subject || '' });
+    try { await mailLabel(login, r.thread, r.tx); } catch (e) { console.warn('mail label', e.message); }
+    await ref.set({ done: true, n, at2: Date.now() }, { merge: true });
+  } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
+});
+// Archive / read / unread / trash in the writer's own Gmail (mailact/{id} = { login, thread, act }).
+exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB' }, async ev => {
+  const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
+  try {
+    const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
+    const tok = await mailToken(login, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+    const base = `https://gmail.googleapis.com/gmail/v1/users/me/threads/${r.thread}`;
+    const body = { archive: { removeLabelIds: ['INBOX', 'UNREAD'] }, read: { removeLabelIds: ['UNREAD'] }, unread: { addLabelIds: ['UNREAD'] }, inbox: { addLabelIds: ['INBOX'] } }[r.act];
+    const res = r.act === 'trash' ? await fetch(base + '/trash', { method: 'POST', headers: H }) : await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify(body || {}) });
+    if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (e) {} throw new Error(m || 'Gmail ' + res.status); }
+    await ref.delete();
+  } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
+});
+// Every 5 minutes: new replies in auto-filed threads go onto their deal.
+async function mailRuleSweep() {
+  const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
+  if (st.at && Date.now() - st.at < 5 * 60e3) return; await ref.set({ at: Date.now() }, { merge: true });
+  const rules = await db.collection('mailrule').get(); const t0 = Date.now();
+  for (const d of rules.docs) {
+    if (Date.now() - t0 > 90e3) break;
+    const r = dec(d.data()); if (!r.login || !r.thread || !r.tx) continue;
+    try { const n = await mailThreadFile(r.login, r.thread, r.tx, true); if (n) { try { await mailLabel(r.login, r.thread, r.tx); } catch (e) {} } }
+    catch (e) { if (e.status === 404 || /not found/i.test(e.message)) await d.ref.delete().catch(() => {}); else console.warn('mail rule', e.message); }
+  }
+}
 exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
   const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
   try { const info = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + await saToken())).json(); p.clientId = info.azp || info.aud || ''; } catch (e) {}
@@ -848,6 +914,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await fmDraftSweep(cfg); } catch (e) { console.error('draft sweep', e.message); }
   try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
   try { await chatDriveDaily(cfg); } catch (e) { console.error('chat drive daily', e.message); }
+  try { await mailRuleSweep(); } catch (e) { console.error('mail rules', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);

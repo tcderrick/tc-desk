@@ -797,6 +797,61 @@ html.pcfit #app,html.pcfitm #app{padding-bottom:0!important}
 .dsrow .sdmain{flex-direction:row!important;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .dsrow .sdmain>.sdnm{flex:0 1 auto;width:auto;min-width:200px;max-width:520px;field-sizing:content}
 .dsrow .sdmain>.row{margin-top:0!important}
+/* ===== Mail tab ===== */
+.mlwrap{display:grid;grid-template-columns:220px minmax(320px,480px) minmax(0,1fr);height:calc(100vh - var(--hdrh,56px));min-height:520px;border-top:1px solid var(--line)}
+.mlside{padding:12px 10px;border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:2px}
+.mlsec{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#667085;padding:12px 10px 4px}
+.mlnav{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:13px;padding:7px 10px;border-radius:8px;text-align:left;cursor:pointer}
+.mlnav span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlnav:hover{background:rgba(127,127,127,.1)}.mlnav.on{background:var(--gray,#eef0f3);font-weight:600}
+html.dark .mlnav.on{background:#2c2f36}
+.mldot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:0}
+.mlsubl{padding-left:16px;color:#667085}
+.mlnote{margin-top:auto;padding:12px 8px 0;line-height:1.5}
+.mllist{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.mlbar{display:flex;gap:6px;padding:10px;border-bottom:1px solid var(--line)}.mlbar input{flex:1;min-width:0}
+.mlrows{overflow:auto;flex:1}
+.mlrow{display:flex;gap:10px;padding:11px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.mlrow:hover{background:rgba(127,127,127,.06)}
+.mlrow.on{background:#eff4ff;box-shadow:inset 3px 0 0 #2e90fa}html.dark .mlrow.on{background:#1c2230}
+.mlrow.unr .mltop b,.mlrow.unr .mlsubj{font-weight:700}
+.mlav{width:32px;height:32px;flex:none;border-radius:99px;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px}
+.mlav.sm{width:26px;height:26px;font-size:10.5px}
+.mlmain{flex:1;min-width:0}
+.mltop{display:flex;align-items:center;gap:6px}.mltop b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mlwhen{margin-left:auto;white-space:nowrap}
+.mlsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-size:13px}
+.mlatts{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center}
+.mlchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:2px 10px 2px 3px;font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mltag{color:#fff;font-weight:700;font-size:9px;border-radius:99px;padding:2px 5px;flex:none}.mltag.big{font-size:13px;padding:6px 10px;border-radius:6px}
+.mlfoot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px}
+.mllbl{background:#eef4ff;color:#1849a9;border-radius:5px;padding:1px 7px;font-size:11.5px;white-space:nowrap}html.dark .mllbl{background:#1b2a4a;color:#b2ccff}
+.mlok{color:#067647;font-size:12px;font-weight:600}html.dark .mlok{color:#7fd6a8}
+.mlsug{border-radius:99px;padding:2px 9px;font-size:12px;border:1px solid}
+.mlsug.sure{background:#dcfae6;color:#085d3a;border-color:#75e0a7}.mlsug.maybe{background:#fef0c7;color:#93370d;border-color:#fec84b}
+html.dark .mlsug.sure{background:#123d27;color:#a6f4c5;border-color:#2f7a4f}html.dark .mlsug.maybe{background:#4a3a10;color:#fde68a;border-color:#8a6d1a}
+.mlpane{display:flex;flex-direction:column;min-height:0;min-width:0}
+.mlph{padding:14px 18px;border-bottom:1px solid var(--line)}
+.mlfile{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #75e0a7;background:#f6fef9;border-radius:10px;padding:10px 12px}
+html.dark .mlfile{background:#13261b;border-color:#2f7a4f}.mlfile.ok{border-color:var(--line);background:transparent}
+.mlmsgs{flex:1;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.mlmsg{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card,#fff)}html.dark .mlmsg{background:#1b1d22}
+.mlmh{display:flex;align-items:flex-start;gap:10px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:10px 12px;cursor:pointer}
+.mlmhn{flex:1;min-width:0}.mlmhs{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mlmsg.open .mlmhs{white-space:normal}
+.mlbody{border-top:1px solid var(--line)}.mlfr{display:block;width:100%;border:0;height:200px;background:#fff}
+.mlcards{display:flex;gap:10px;flex-wrap:wrap;padding:12px}
+.mlcard{width:150px;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:transparent;padding:0;cursor:pointer;color:inherit;font:inherit;text-align:left}
+.mlcard:hover{border-color:#84adff}
+.mlthumb{display:flex;align-items:center;justify-content:center;height:100px;background:#f4f4f2;overflow:hidden}.mlthumb img{width:100%;height:100%;object-fit:cover;object-position:top}
+.mlcn{display:flex;align-items:center;gap:6px;padding:7px 9px;font-size:12px}.mlcnm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlnotes{display:flex;flex-direction:column;gap:8px}
+.mlnt{display:flex;gap:8px;align-items:flex-start}.mlntb{background:#fffaeb;border:1px solid #fedf89;border-radius:10px;padding:8px 11px;max-width:560px}
+html.dark .mlntb{background:#2a2412;border-color:#5c4a17;color:#f2eee2}
+.mlnin{display:flex;gap:8px;padding:10px 18px;border-top:1px solid var(--line)}.mlnin textarea{flex:1;min-height:38px;resize:vertical;background:#fffaeb;border-color:#fedf89}
+html.dark .mlnin textarea{background:#2a2412;border-color:#5c4a17;color:#f2eee2}
+.mlconnect{max-width:620px;margin:40px auto}
+.mppick{max-height:50vh;overflow:auto;margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.mppi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit;padding:8px 10px;cursor:pointer;text-align:left}.mppi:hover{border-color:#84adff}
+@media (max-width:900px){.mlwrap{grid-template-columns:1fr;height:auto}.mlside{display:none}.mlpane:empty{display:none}.mllist{max-height:60vh}}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
