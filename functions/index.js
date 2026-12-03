@@ -924,6 +924,21 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
     await ref.delete();
   } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
 });
+// Snoozed emails (Email tab → 💤): when their time comes, back into the inbox as unread.
+async function snoozeSweep() {
+  const sn = await db.collection('mailsnooze').where('until', '<=', Date.now()).limit(40).get();
+  for (const d of sn.docs) {
+    const r = dec(d.data()); const login = String(r.login || '').toLowerCase();
+    try {
+      if (login && r.thread && (await isTeam(login))) {
+        const tok = await mailToken(login, [GM_MOD]);
+        const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${r.thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: ['INBOX', 'UNREAD'] }) });
+        if (!res.ok && res.status !== 404) { console.warn('snooze', res.status); continue; }
+      }
+      await d.ref.delete();
+    } catch (e) { console.warn('snooze', e.message); }
+  }
+}
 // Every 5 minutes: new replies in auto-filed threads go onto their deal.
 async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
@@ -970,6 +985,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
   try { await chatDriveDaily(cfg); } catch (e) { console.error('chat drive daily', e.message); }
   try { await mailRuleSweep(); } catch (e) { console.error('mail rules', e.message); }
+  try { await snoozeSweep(); } catch (e) { console.error('snooze', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
