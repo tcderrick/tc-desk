@@ -231,6 +231,35 @@ async function intakeOne(box, id, kind) {
   await ref.set(enc(msg));
 }
 let _teamMails = { at: 0, set: new Set() };
+/* File email marked Done in TC Desk → in Gmail the conversation gets the ".old" label, is marked read and archived.
+   Reopened → the label comes off and it goes back to the inbox. Settings → Sending → "When a file email is marked done".
+   Needs the same gmail.modify scope as below. */
+const GM_MOD = 'https://www.googleapis.com/auth/gmail.modify';
+async function gmOldLabel(tok) {
+  const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; if (st.old) return st.old;
+  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+  const L = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: H })).json();
+  let lb = (L.labels || []).find(x => x.name === '.old');
+  if (!lb) { const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify({ name: '.old', labelListVisibility: 'labelShow', messageListVisibility: 'show' }) }); lb = await r.json(); if (!r.ok) throw new Error((lb.error || {}).message || 'Could not create the .old label'); }
+  await ref.set({ old: lb.id }, { merge: true }); return lb.id;
+}
+exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB' }, async ev => {
+  const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
+  const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
+  if (!b || !a || a.del) return; // new mail is handled when it's filed
+  const was = !!b.done, now = !!a.done; if (was === now) return;
+  const cfg = await setting('sending'); if (cfg.fmDoneArch === false) return;
+  const box = mailboxOf(cfg); if (!box) return;
+  let tok; try { tok = await mailToken(box, [GM_MOD]); } catch (e) { await status({ archErr: 'To label and archive done file emails in Gmail, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
+  try {
+    const old = await gmOldLabel(tok);
+    const body = now ? { addLabelIds: [old], removeLabelIds: ['INBOX', 'UNREAD'] } : { addLabelIds: ['INBOX'], removeLabelIds: [old] };
+    const url = a.thread ? `https://gmail.googleapis.com/gmail/v1/users/me/threads/${a.thread}/modify` : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ev.params.id}/modify`;
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} if (r.status === 404) await db.doc('srv/gmlabel').set({ old: '' }, { merge: true }); throw new Error(m || 'Gmail ' + r.status); }
+    await status({ archErr: '' });
+  } catch (e) { console.warn('fm done gmail', e.message); await status({ archErr: 'Gmail could not label/archive a done file email: ' + e.message }); }
+});
 /* Settings → Sending → "File email copies in the inbox": 'ours' (default) archives copies of emails the team sent,
    'all' archives everything that was only addressed to a file address, 'off' leaves the inbox alone.
    Needs the gmail.modify scope added to TC Desk's domain-wide access; until then it reports why in Settings. */
