@@ -3400,6 +3400,13 @@ function chatHitsHTML(q){if(q.length<2)return '';const vis=new Set(chatThreads()
  if(P.length)h+=`<div class="gorh">Clients &amp; agents</div>`+P.map(m=>`<button class="gor gormsg" data-cfhit="pt" data-c="${esc(m.txId)}" data-e="${esc(m.email)}" data-m="${esc(m.id)}"><span class="row between" style="gap:6px"><b>${esc(txLabel(getTx(m.txId)))}</b><span class="mut small">${fmWhen(m.at)}</span></span><span class="small"><b>${esc(m.by||m.email)}:</b> ${chatHitSnip(m.text,q)}</span></button>`).join('');
  return h}
 
+/* iPhone: closing a dropdown or date picker can leave the page shifted under the top bar (the bar shows page text
+   through it). Nudge the page back into place once the picker closes. */
+(function(){if(!('ontouchstart' in window))return;const fix=()=>setTimeout(()=>{const vv=window.visualViewport;const h=document.querySelector('header.top');
+ if(vv&&vv.offsetTop>0&&!(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&document.activeElement.type!=='date'))window.scrollTo(window.scrollX,window.scrollY+vv.offsetTop);
+ if(h){h.style.transform='translateZ(0)';requestAnimationFrame(()=>{h.style.transform=''})}},120);
+ document.addEventListener('change',e=>{if(e.target&&/SELECT|INPUT/.test(e.target.tagName))fix()},true);
+ document.addEventListener('focusout',e=>{if(e.target&&/SELECT|INPUT|TEXTAREA/.test(e.target.tagName))fix()},true)})();
 /* Critical dates: +1d next to Follow up on */
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fuplus]');if(!b)return;e.preventDefault();const inp=b.parentElement.querySelector('input[data-cf="fu"]');if(!inp)return;
  const base=inp.value||today();const d=new Date(base+'T12:00:00');d.setDate(d.getDate()+1);inp.value=d.toISOString().slice(0,10);inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))},true);

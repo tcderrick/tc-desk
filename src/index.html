@@ -731,6 +731,37 @@ html.dark mark.cfm{background:#8a6d1a;color:#fff}
 .gorh{padding:6px 10px 2px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#667085}
 .gor.gormsg{display:flex;flex-direction:column;gap:2px;align-items:stretch;text-align:left}
 .gor.gormsg .small{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* ===== Phone tidy-up (Dec 3) ===== */
+.nchip{align-self:flex-start;width:max-content;max-width:100%}
+html.dark .dsst.ds-wait{background:#4a3a10;border-color:#8a6d1a;color:#fde68a}
+html.dark .dsst.ds-ready{background:#123d27;border-color:#2f7a4f;color:#a6f4c5}
+html.dark .dsst.ds-sent{background:#13304f;border-color:#2e5f94;color:#b2ddff}
+header.top nav.main{background:inherit}
+@media (max-width:760px){
+ /* More / Less: when open, Less sits on the right of Portal view instead of jumping to the left */
+ .phbar.dshow>.btn.dact,.phbar:has(.dmorebtn.on)>.btn.dact{order:3}
+ .phbar.dshow>.btn[data-act=p-view],.phbar:has(.dmorebtn.on)>.btn[data-act=p-view]{order:1;flex:1 1 calc(50% - 3px)!important}
+ .phbar>.btn.dmorebtn.on{order:2;flex:1 1 calc(50% - 3px)!important}
+ /* fewer floating buttons: the deal pager is already at the top of the page */
+ .mininav{display:none!important}
+ #tcBub{right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+ .bubbtn{width:46px;height:46px;font-size:19px}
+ #app{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+ /* Docs: name on its own line, status and ✕ below it */
+ .dsrow{flex-wrap:wrap}
+ .dsrow .sdnm{max-width:none}
+ .dsrow .dsst{max-width:100%}
+ .dsrow .dsnote{flex:1 1 100%}
+ /* Notes: the sort links sit on one line */
+ #noteTitle{max-width:none!important}
+ [data-act=note-sort]{padding:4px 6px!important;font-size:12.5px}
+ /* Template fields: code and description only; the sample value is too narrow to read */
+ .fbr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+ .fbr .fbv{display:none}
+}
+html.dark .sdnm:not(:focus){border-color:transparent!important}
+@media (max-width:760px){.sdmore>.grid{grid-template-columns:minmax(0,1fr)!important}.sdmore .sdrc{flex-wrap:wrap;min-width:0}}
+html.pcfit #app,html.pcfitm #app{padding-bottom:0!important}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
