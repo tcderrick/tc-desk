@@ -3508,21 +3508,29 @@ function mailWalk(p,o){if(!p)return o;const mt=(p.mimeType||'').toLowerCase();
  else if(mt==='text/plain'&&p.body&&p.body.data&&!o.text)o.text=new TextDecoder().decode(mailB64(p.body.data));
  (p.parts||[]).forEach(x=>mailWalk(x,o));return o}
 function mailParse(t){const msgs=(t.messages||[]).filter(m=>!(m.labelIds||[]).includes('DRAFT')).map(m=>{const h=mailHdr(m);const o=mailWalk(m.payload,{html:'',text:'',atts:[],inl:[]});return {id:m.id,labels:m.labelIds||[],date:+m.internalDate||0,from:h.from||'',to:h.to||'',cc:h.cc||'',subject:h.subject||'(no subject)',msgid:h['message-id']||'',refs:h.references||'',replyTo:h['reply-to']||'',bulk:!!(h['list-unsubscribe']||h['list-id']||/bulk|list|junk/i.test(h.precedence||'')),snippet:String(m.snippet||'').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&'),html:o.html,text:o.text,atts:o.atts,inl:o.inl}});
- const last=msgs[msgs.length-1]||{};const labels=[...new Set(msgs.flatMap(m=>m.labels))];return {id:t.id,msgs,last,first:msgs[0]||{},labels,unread:labels.includes('UNREAD'),inbox:labels.includes('INBOX'),bulk:msgs.length>0&&msgs.every(m=>m.bulk),date:last.date||0,subject:(msgs[0]||{}).subject||'(no subject)'}}
+ const last=msgs[msgs.length-1]||{};const labels=[...new Set(msgs.flatMap(m=>m.labels))];return {id:t.id,hid:t.historyId||'',msgs,last,first:msgs[0]||{},labels,unread:labels.includes('UNREAD'),inbox:labels.includes('INBOX'),bulk:msgs.length>0&&msgs.every(m=>m.bulk),date:last.date||0,subject:(msgs[0]||{}).subject||'(no subject)'}}
+/* Gmail reads go through here: kept under Google's per-user speed limit (about 250 "units" a second, shared with
+   TC Desk's server), and retried with a pause if Google says to slow down. */
+const MG={log:[]};
+const mgCost=p=>/^threads\?|^messages\?/.test(p)?5:/^threads\//.test(p)?10:/attachments/.test(p)?5:1;
+async function mgGet(path){const c=mgCost(path);
+ for(;;){const now=Date.now();MG.log=MG.log.filter(x=>now-x[0]<1000);const used=MG.log.reduce((s,x)=>s+x[1],0);if(used+c<=100){MG.log.push([now,c]);break}await new Promise(r=>setTimeout(r,120))}
+ for(let k=0;;k++){try{return await window.tcdMail.gget(path)}catch(e){const m=String(e&&e.message||e);if(k<4&&(/quota|rate ?limit|too many|429|userRateLimit/i.test(m)||e.status===429)){await new Promise(r=>setTimeout(r,[2000,5000,12000,25000][k]));continue}throw e}}}
 async function mailPool(ids,fn,n){const out=[];let i=0;const w=async()=>{while(i<ids.length){const k=i++;try{out[k]=await fn(ids[k])}catch(e){out[k]=null}}};await Promise.all(Array.from({length:Math.min(n,ids.length)},w));return out}
 function mailQ(){const M=MV();const base=M.view==='sent'?'in:sent':M.view.startsWith('label:')?'label:"'+M.view.slice(6).replace(/"/g,'')+'"':'in:inbox';return (base+' '+(M.q||'')).trim()}
 async function mailLoad(force){const M=MV();if(!window.tcdMail.readReady())return;if(['assigned','mentions'].includes(M.view)){renderMail();return}
  M.loading=1;M.err='';renderMail();const tok=M._tok=(M._tok||0)+1;
- try{if(!M.labels.length){try{const L=await window.tcdMail.gget('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort((a,b)=>a.name.localeCompare(b.name))}catch(e){}}
+ try{if(!M.labels.length){try{const L=await mgGet('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort((a,b)=>a.name.localeCompare(b.name))}catch(e){}}
   let ids;if(M.view==='filed'){const me=mailMe();ids=[...new Set((S.fmail||[]).filter(x=>x.login===me&&!x.del&&x.thread).sort((a,b)=>(b.date||0)-(a.date||0)).map(x=>x.thread))].slice(0,40)}
-  else{const r=await window.tcdMail.gget('threads?maxResults=40&q='+encodeURIComponent(mailQ()));ids=(r.threads||[]).map(t=>t.id)}
-  const need=ids.filter(id=>force||!M.th[id]);const got=await mailPool(need,id=>window.tcdMail.gget('threads/'+id+'?format=full'),6);
+  const hist={};if(M.view!=='filed'){const r=await mgGet('threads?maxResults=40&q='+encodeURIComponent(mailQ()));ids=(r.threads||[]).map(t=>{hist[t.id]=t.historyId;return t.id})}
+  // only re-read conversations that changed since last time (Gmail allows a limited number of reads per minute)
+  const need=ids.filter(id=>!M.th[id]||(hist[id]?M.th[id].hid!==hist[id]:force));const got=await mailPool(need,id=>mgGet('threads/'+id+'?format=full'),3);
   got.forEach(t=>{if(t)M.th[t.id]=mailParse(t)});if(tok!==M._tok)return;M.list=ids.filter(id=>M.th[id]);
- }catch(e){M.err=e.code==='reauth'?'reauth':(e.message||String(e))}
+ }catch(e){const m=e.message||String(e);M.err=e.code==='reauth'?'reauth':/quota|rate ?limit/i.test(m)?'Gmail asked TC Desk to slow down. It will try again in a minute, or click ↻.':m;if(/slow down/.test(M.err)){clearTimeout(M._retry);M._retry=setTimeout(()=>{if(S.view==='mail')mailLoad()},60e3)}}
  M.loading=0;if(S.view==='mail')renderMail();try{mailAutoFile()}catch(e){console.warn(e)}mailCounts(force)}
 /* unread counts beside each label, like Gmail (bold when something is unread) */
-async function mailCounts(force){const M=MV();if(!window.tcdMail.readReady()||M._cntBusy)return;if(!force&&M._cnt&&Date.now()-M._cnt<60e3)return;M._cnt=Date.now();M._cntBusy=1;
- try{const ids=['INBOX'].concat((M.labels||[]).map(l=>l.id));const r=await mailPool(ids,id=>window.tcdMail.gget('labels/'+encodeURIComponent(id)),6);const lc={};r.forEach((x,i)=>{if(x)lc[ids[i]]=x.threadsUnread||0});M.lc=lc;mailSideRedraw()}catch(e){}finally{M._cntBusy=0}}
+async function mailCounts(force){const M=MV();if(!window.tcdMail.readReady()||M._cntBusy)return;if(M._cnt&&Date.now()-M._cnt<(force?20e3:120e3))return;M._cnt=Date.now();M._cntBusy=1;
+ try{const ids=['INBOX'].concat((M.labels||[]).map(l=>l.id));const r=await mailPool(ids,id=>mgGet('labels/'+encodeURIComponent(id)),2);const lc={};r.forEach((x,i)=>{if(x)lc[ids[i]]=x.threadsUnread||0});M.lc=lc;mailSideRedraw()}catch(e){}finally{M._cntBusy=0}}
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}
  const L=M.list.map(id=>M.th[id]).filter(t=>t&&!seen[t.id]&&!mailFiledTx(t)&&(mailSuggest(t)||{}).sure);if(!L.length)return;
@@ -3611,7 +3619,7 @@ function mailPaneAfter(){const M=MV();const th=M.th[M.sel];if(!th)return;
  if(th.unread&&!M._readSent[th.id]){M._readSent[th.id]=1;mailAct(th.id,'read');th.unread=false;th.labels=th.labels.filter(l=>l!=='UNREAD');const r=document.querySelector(`.mlrow[data-id="${th.id}"]`);if(r)r.classList.remove('unr');setTimeout(()=>mailCounts(true),3000)}}
 MV()._readSent=MV()._readSent||{};
 async function mailAttBlob(mid,i){const M=MV();const th=Object.values(M.th).find(t=>t.msgs.some(m=>m.id===mid));const m=th&&th.msgs.find(x=>x.id===mid);const a=m&&m.atts[i];if(!a)throw new Error('Attachment not found');
- const d=a.data||(await window.tcdMail.gget(`messages/${mid}/attachments/${a.aid}`)).data;return new Blob([mailB64(d)],{type:a.type||'application/octet-stream'})}
+ const d=a.data||(await mgGet(`messages/${mid}/attachments/${a.aid}`)).data;return new Blob([mailB64(d)],{type:a.type||'application/octet-stream'})}
 async function mailThumb(el){const k=el.dataset.thumbM;const M=MV();if(M.thumbs[k]){if(M.thumbs[k]!=='x')el.innerHTML=`<img src="${M.thumbs[k]}" alt="">`;return}const [mid,i]=k.split('|');const th=Object.values(M.th).find(t=>t.msgs.some(m=>m.id===mid));const a=th&&th.msgs.find(m=>m.id===mid).atts[+i];if(!a||a.size>12*1048576)return;
  const pdf=/pdf/.test(a.type)||/\.pdf$/i.test(a.name);if(!pdf&&!/^image\//.test(a.type))return;M.thumbs[k]='…';
  try{const bl=await mailAttBlob(mid,+i);let url;if(pdf){if(typeof pdfjsLib==='undefined')throw 0;const doc=await pdfjsLib.getDocument({data:new Uint8Array(await bl.arrayBuffer())}).promise;const pg=await doc.getPage(1);const vp=pg.getViewport({scale:1});const sc=300/vp.width;const v2=pg.getViewport({scale:sc});const c=document.createElement('canvas');c.width=v2.width;c.height=v2.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v2}).promise;url=c.toDataURL('image/jpeg',.8)}else url=URL.createObjectURL(bl);
@@ -3667,7 +3675,7 @@ function mailMod(thid,add,rm,names,move){const M=MV();const th=M.th[thid];if(!th
  const gone=move||(M.view==='inbox'&&rm.includes('INBOX'))||(M.view.startsWith('label:')&&rm.some(x=>mailLabelName(x)===M.view.slice(6)));
  if(gone){const i=M.list.indexOf(thid);M.list=M.list.filter(x=>x!==thid);if(M.sel===thid)M.sel=M.list[Math.min(i,M.list.length-1)]||''}
  renderMail();toast(move?'Moved to '+(nm[0]||'the label'):nm.length?'Labeled '+nm.join(', '):rm.includes('INBOX')?'Archived':add.includes('INBOX')?'Moved to Inbox':'Labels updated');
- if(names.length)setTimeout(async()=>{try{const L=await window.tcdMail.gget('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort((a,b)=>a.name.localeCompare(b.name));const nl=M.labels.find(l=>l.name.toLowerCase()===names[0].toLowerCase());if(nl){if(move)mailRecentAdd(nl.id);if(M.th[thid]&&!M.th[thid].labels.includes(nl.id))M.th[thid].labels.push(nl.id)}renderMail()}catch(e){}},3500);
+ if(names.length)setTimeout(async()=>{try{const L=await mgGet('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort((a,b)=>a.name.localeCompare(b.name));const nl=M.labels.find(l=>l.name.toLowerCase()===names[0].toLowerCase());if(nl){if(move)mailRecentAdd(nl.id);if(M.th[thid]&&!M.th[thid].labels.includes(nl.id))M.th[thid].labels.push(nl.id)}renderMail()}catch(e){}},3500);
  setTimeout(()=>mailCounts(true),3000)}
 /* ---- wrong deal: take a filed conversation back off it ---- */
 function mailUnfile(thid){const M=MV();const th=M.th[thid];const t=th&&mailFiledTx(th);if(!t)return;
@@ -3699,7 +3707,7 @@ async function mailExpense(thid){const M=MV();const th=M.th[thid];if(!th||typeof
  if(A.length){toast('Saving the receipt from the email…');for(const o of A){try{const bl=await mailAttBlob(o.mid,o.i);ph.push(await finPutImg(new File([bl],o.a.name||'receipt.pdf',{type:o.a.type||bl.type})))}catch(e){console.warn('receipt',e)}}}
  anLoad();anExpModal('',{date:new Date(m.date||Date.now()).toISOString().slice(0,10),amount:am.replace(/,/g,''),payee:fmName(th.first.from),note:th.subject,txId:t?t.id:'',photos:ph})}
 function mailOpenThread(thid){const M=MV();S.view='mail';M.sel=thid;if(M.th[thid]){render();return}render();
- window.tcdMail.gget('threads/'+thid+'?format=full').then(t=>{M.th[t.id]=mailParse(t);if(!M.list.includes(t.id))M.list.unshift(t.id);M.sel=t.id;if(S.view==='mail')renderMail()}).catch(()=>toast("Couldn't open that email in your Gmail"))}
+ mgGet('threads/'+thid+'?format=full').then(t=>{M.th[t.id]=mailParse(t);if(!M.list.includes(t.id))M.list.unshift(t.id);M.sel=t.id;if(S.view==='mail')renderMail()}).catch(()=>toast("Couldn't open that email in your Gmail"))}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act="ml-open"]');if(!b)return;e.preventDefault();e.stopPropagation();if(b.dataset.lg!==mailMe()){toast("That email is in "+(b.dataset.by||'a teammate')+"'s inbox. Ask them to file it so everyone can open it.");return}if(!mailOn()){toast('Open TC Desk at app.derrick.club to see your mail');return}if(!window.tcdMail.readReady()){S.view='mail';render();return}mailOpenThread(b.dataset.th)},true);
 document.addEventListener('click',async e=>{if(S.view!=='mail')return;const b=e.target.closest&&e.target.closest('[data-mail]');if(!b)return;const a=b.dataset.mail;const M=MV();e.preventDefault();
  if(a==='connect'){try{await window.tcdMail.connectRead();M.err='';mailWatch();mailLoad()}catch(er){toast('Gmail did not connect: '+(er.message||er))}return}
@@ -3734,7 +3742,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t||!t.hasAttribute||
 document.addEventListener('keydown',e=>{if(S.view!=='mail')return;const t=e.target;if(t&&t.id==='mlQ'&&e.key==='Enter'){MV().q=t.value.trim();MV().sel='';mailLoad()}if(t&&t.id==='mlNote'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();const b=document.querySelector('[data-mail="note"]');if(b)mailNote(b.dataset.id)}});
 
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-mailopen]');if(!b)return;e.preventDefault();e.stopPropagation();const id=b.dataset.mailopen;const M=MV();
- S.view='mail';M.sel=id;if(!window.tcdMail.readReady()){render();return}if(!M.th[id]){try{M.th[id]=mailParse(await window.tcdMail.gget('threads/'+id+'?format=full'));if(!M.list.includes(id))M.list.unshift(id)}catch(er){toast('Could not open it in Mail: '+(er.message||er))}}render();window.scrollTo(0,0)},true);
+ S.view='mail';M.sel=id;if(!window.tcdMail.readReady()){render();return}if(!M.th[id]){try{M.th[id]=mailParse(await mgGet('threads/'+id+'?format=full'));if(!M.list.includes(id))M.list.unshift(id)}catch(er){toast('Could not open it in Mail: '+(er.message||er))}}render();window.scrollTo(0,0)},true);
 /* Phones: keep the Team chat bubble's panel and its typing box above the keyboard */
 (function(){const vv=window.visualViewport;if(!vv||!('ontouchstart' in window))return;const fit=()=>{const P=document.getElementById('tcBubP');if(!P||P.classList.contains('hidden'))return;const kb=innerHeight-vv.height>150;
  if(!kb){P.style.cssText='';return}const top=vv.offsetTop+8;const h=Math.max(200,vv.height-16-58);P.style.cssText=`position:fixed;top:${top}px;bottom:auto;left:8px;right:8px;width:auto;height:${h}px`;const L=P.querySelector('.bubmsgs');if(L)L.scrollTop=L.scrollHeight};
