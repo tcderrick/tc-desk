@@ -763,6 +763,20 @@ header.top nav.main{background:inherit}
 html.dark .sdnm:not(:focus){border-color:transparent!important}
 @media (max-width:760px){.sdmore>.grid{grid-template-columns:minmax(0,1fr)!important}.sdmore .sdrc{flex-wrap:wrap;min-width:0}}
 html.pcfit #app,html.pcfitm #app{padding-bottom:0!important}
+html.pcfit #app,html.pcfitm #app{padding-bottom:0!important}
+/* phone: opened milestone, every box the same height and width */
+@media (max-width:760px){
+ table.cdt2 tr.mopen{align-items:start}
+ table.cdt2 tr.mopen td{min-width:0}
+ table.cdt2 tr.mopen input,table.cdt2 tr.mopen select{height:40px!important;min-height:40px;font-size:15px!important;box-sizing:border-box;margin:0}
+ table.cdt2 tr.mopen input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%!important;max-width:100%;padding:0 10px!important;line-height:38px;text-align:left}
+ table.cdt2 tr.mopen input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+ table.cdt2 tr.mopen td[data-l="Follow up on"]{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px}
+ table.cdt2 tr.mopen td[data-l="Follow up on"]::before{flex:1 0 100%;margin-bottom:0!important}
+ table.cdt2 tr.mopen td[data-l="Follow up on"] input{flex:1 1 0;width:auto!important;min-width:0}
+ table.cdt2 tr.mopen .fuplus{flex:none;margin:0;height:40px;padding:0 7px;font-size:13px}
+ table.cdt2 tr.mopen td[data-l="Deadline"] .mut{display:block!important}
+}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
