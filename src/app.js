@@ -1245,6 +1245,10 @@ function chatScroll(){const l=$('#cList');if(l)l.scrollTop=l.scrollHeight}
   if(mob&&((vv&&vv.offsetTop>1)||window.scrollY>1))window.scrollTo(0,0);
   const bottom=mob&&vv?vv.offsetTop+vv.height:innerHeight;const h=Math.max(mob?220:320,Math.round(bottom-el.getBoundingClientRect().top-(mob?8:14)));if(h!==fitH){fitH=h;de.style.setProperty('--pch',h+'px')}};
  /* Keep the top bar where it is: center the current page's button only when the bar is new or the page changed, not on every redraw. */
+ /* Coming back to the app with the keyboard still up can leave iPhone reporting the wrong screen size, which hides Send. Close the keyboard when leaving, and re-measure on return. */
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){const a=document.activeElement;if(a&&/TEXTAREA|INPUT/.test(a.tagName)&&innerWidth<=860)a.blur()}else{fitH=0}});
+ window.addEventListener('pageshow',()=>{fitH=0});
+ if(window.visualViewport)visualViewport.addEventListener('resize',()=>{fitH=0});
  let navEl=null,navView='';const navKeep=()=>{const nv=document.querySelector('nav.main');if(!nv)return;if(nv===navEl&&navView===S.view)return;const on=nv.querySelector('.on');if(nv!==navEl&&navEl&&navView===S.view){nv.scrollLeft=navEl._sl||0}else if(on&&nv.scrollWidth>nv.clientWidth){const a=nv.getBoundingClientRect(),b=on.getBoundingClientRect();nv.scrollLeft+=(b.left+b.width/2)-(a.left+a.width/2)}navEl=nv;navView=S.view;if(!nv._slw){nv._slw=1;nv.addEventListener('scroll',()=>{nv._sl=nv.scrollLeft},{passive:true})}nv._sl=nv.scrollLeft};
  const tick=()=>{try{fit()}catch(e){}try{navKeep()}catch(e){}try{document.querySelectorAll(SEL).forEach(l=>{if(!l.clientHeight)return;let r=st.get(l);if(!r){r={pin:dist(l)<80,h:l.scrollHeight};st.set(l,r);if(r.pin)l.scrollTop=l.scrollHeight;return}if(l.scrollHeight!==r.h){if(r.pin)l.scrollTop=l.scrollHeight;r.h=l.scrollHeight}})}catch(e){}requestAnimationFrame(tick)};requestAnimationFrame(tick)})();
 function chatUpdate(){if(S.view!=='detail')return;const tx=getTx();if(!tx)return;const l=$('#cList');
