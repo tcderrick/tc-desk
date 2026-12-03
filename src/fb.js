@@ -336,6 +336,8 @@ window.tcdMail = {
   readReady: () => !!(gTok && gRead && Date.now() < gExp - 60000),
   connectRead() { wantRead = true; return gmailToken(true) },
   async gget(path) { if (!(gTok && gRead && Date.now() < gExp - 60000)) { const e = new Error('Mailbox not connected'); e.code = 'reauth'; throw e } return gfetch('https://gmail.googleapis.com/gmail/v1/users/me/' + path) },
+  // the finished email as Gmail's "raw" text (for saving a draft through the server)
+  rawOf(m) { const mime = buildMime(Object.assign({}, m, { files: [] })); return btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   async sendAs() { const d = await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs'); return (d.sendAs || []).filter(x => x.verificationStatus !== 'pending').map(x => ({ email: x.sendAsEmail, name: x.displayName || '', primary: !!x.isPrimary, def: !!x.isDefault })) },
   async send(m) {
     await gmailToken(false); // ask for Gmail permission first, while the click still counts
