@@ -435,6 +435,7 @@ async function chatFolder(tok) {
   await ref.set({ folderId: f.id, at: Date.now() }, { merge: true }); return f.id;
 }
 exports.chatDrive = onDocumentWritten({ document: 'chat/{id}', memory: '1GiB', timeoutSeconds: 300 }, async ev => {
+  return; // files now move in the nightly run below (chatDriveDaily), a week after they're sent
   const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!a || a.up || !(a.atts || []).some(x => x && x.n > 0 && !x.drive && !x.driveErr)) return;
   const cfg = await setting('sending'); const box = mailboxOf(cfg); if (!box) return;
@@ -711,6 +712,72 @@ exports.mailIn = onMessagePublished({ topic: TOPIC, memory: '512MiB', timeoutSec
   await withLock(() => mailCheck(cfg).then(() => status({ mailOk: true, mailErr: '' })).catch(e => status({ mailOk: false, mailErr: e.message })));
 });
 
+/* ---------- chat files move to Google Drive a week after they're sent ----------
+   Every night at 11 PM Pacific (inside tick) any chat file older than 7 days is copied to the "TC Desk chat files"
+   folder, the link is saved on the message, a small preview is kept, and the pieces in TC Desk are deleted.
+   Direct-chat files are not shared with the domain. When someone opens a moved file in TC Desk, the app writes
+   drvget/{id}; drvGet copies the file back into TC Desk for the preview, and the nightly run clears those copies. */
+const CHAT_DRIVE_DAYS = 7;
+async function chatDriveUpload(tok, folder, dom, m, i, at, addr) {
+  let data = ''; for (let c = 0; c < at.n; c++) { const x = await db.doc(`chatatt/${m.id}_${i}_${c}`).get(); if (x.exists) data += dec(x.data()).d || ''; }
+  if (!data) return null;
+  const name = (addr ? addr + ' · ' : '') + at.name; const bnd = 'tcd' + Date.now() + i;
+  const body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], description: `Sent in TC Desk chat by ${m.by || 'the team'}` })}\r\n--${bnd}\r\nContent-Type: ${at.type || 'application/octet-stream'}\r\n\r\n`), Buffer.from(data, 'base64'), Buffer.from(`\r\n--${bnd}--`)]);
+  const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
+  const dm = String(m.txId || '').startsWith('dm:');
+  if (dom && !dm) { try { await drive(tok, `files/${up.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'domain', domain: dom, role: 'reader' }) }); } catch (e) { console.warn('chat drive share', e.message); } }
+  return { id: up.id, link: up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`, at: Date.now() };
+}
+async function chatDriveDaily(cfg) {
+  const now = ptParts(); const ref = db.doc('srv/chatdrive'); const st = (await ref.get()).data() || {};
+  if (!st.force && (now.hour < 23 || st.lastDay === now.day)) return;
+  if (st.run && Date.now() - st.run < 200e3) return;
+  const box = mailboxOf(cfg); if (!box) return;
+  await ref.set({ run: Date.now() }, { merge: true });
+  const t0 = Date.now(); let moved = 0, failed = 0, finished = true, firstLeft = 0;
+  try {
+    let tok; try { tok = await mailToken(box, [DRIVE_SCOPE]); } catch (e) { await ref.set({ run: 0, lastErr: e.message, lastDay: now.day, force: false }, { merge: true }); return; }
+    const folder = await chatFolder(tok); const dom = box.split('@')[1] || '';
+    // 1) clear copies brought back for previews more than a day ago
+    const old = await db.collection('drvget').where('at', '<', Date.now() - 864e5).get();
+    for (const d of old.docs) { const r = dec(d.data()); for (let c = 0; c < (r.n || 0); c++) await db.doc(`chatatt/${r.msg}_${r.i}_${c}`).delete().catch(() => {}); await d.ref.delete().catch(() => {}); }
+    // 2) move files older than a week
+    const cut = Date.now() - CHAT_DRIVE_DAYS * 864e5;
+    const sn = await db.collection('chat').where('at', '>', st.from || 0).where('at', '<', cut).get();
+    const txCache = {};
+    for (const doc of sn.docs) {
+      const m = Object.assign({ id: doc.id }, dec(doc.data()));
+      if (m.up || !(m.atts || []).some(x => x && x.n > 0 && !x.drive)) continue;
+      if (Date.now() - t0 > 150e3) { finished = false; firstLeft = firstLeft || m.at; continue; }
+      if (!(m.txId in txCache)) { const tx = m.txId && m.txId !== '__team' && !String(m.txId).startsWith('dm:') ? await txFor(m.txId) : null; txCache[m.txId] = ((tx && tx.f) || {}).address || ''; }
+      const done = {};
+      for (let i = 0; i < m.atts.length; i++) { const at = m.atts[i]; if (!at || !(at.n > 0) || at.drive) continue;
+        try { const d = await chatDriveUpload(tok, folder, dom, m, i, at, txCache[m.txId]); if (d) done[i] = d; } catch (e) { failed++; firstLeft = firstLeft || m.at; console.warn('chat drive', doc.id, e.message); } }
+      if (!Object.keys(done).length) continue;
+      await db.runTransaction(async tr => { const s0 = await tr.get(doc.ref); if (!s0.exists) return; const x = dec(s0.data());
+        (x.atts || []).forEach((a, i) => { if (done[i] && a) { a.drive = done[i]; delete a.driveErr; } }); tr.set(doc.ref, enc(x)); });
+      for (const [i, d] of Object.entries(done)) { moved++; for (let c = 0; c < m.atts[i].n; c++) await db.doc(`chatatt/${m.id}_${i}_${c}`).delete().catch(() => {}); }
+    }
+    const patch = { run: 0, lastAt: Date.now(), lastMoved: moved, lastFailed: failed, lastErr: '', force: false, from: firstLeft ? firstLeft - 1 : cut };
+    if (finished) patch.lastDay = now.day;
+    await ref.set(patch, { merge: true });
+  } catch (e) { await ref.set({ run: 0, lastErr: e.message || String(e), lastDay: now.day, force: false }, { merge: true }); }
+}
+exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', timeoutSeconds: 120 }, async ev => {
+  const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
+  try {
+    const ms = await db.doc('chat/' + r.msg).get(); if (!ms.exists) throw new Error('That message is gone');
+    const m = dec(ms.data()); const at = (m.atts || [])[r.i]; if (!at || !at.drive) throw new Error('That file is not in Google Drive');
+    if ((await db.doc(`chatatt/${r.msg}_${r.i}_0`).get()).exists) { await ref.set({ done: true, n: at.n, at: Date.now() }, { merge: true }); return; }
+    const cfg = await setting('sending'); const tok = await mailToken(mailboxOf(cfg), [DRIVE_SCOPE]);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${at.drive.id}?alt=media`, { headers: { Authorization: 'Bearer ' + tok } });
+    if (!res.ok) throw new Error(res.status === 404 ? 'The file was deleted from Google Drive' : 'Google Drive said ' + res.status);
+    const d = Buffer.from(await res.arrayBuffer()).toString('base64'); const n = Math.max(1, Math.ceil(d.length / 700000));
+    for (let c = 0; c < n; c++) await db.doc(`chatatt/${r.msg}_${r.i}_${c}`).set({ d: d.slice(c * 700000, (c + 1) * 700000) });
+    if (n !== at.n) await db.runTransaction(async tr => { const s0 = await tr.get(ms.ref); const x = dec(s0.data()); if (x.atts && x.atts[r.i]) x.atts[r.i].n = n; tr.set(ms.ref, enc(x)); });
+    await ref.set({ done: true, n, at: Date.now() }, { merge: true });
+  } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200), at: Date.now() }, { merge: true }); }
+});
 exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
   const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
   try { const info = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + await saToken())).json(); p.clientId = info.azp || info.aud || ''; } catch (e) {}
@@ -723,6 +790,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await eodDaily(cfg); } catch (e) { console.error('eod', e.message); }
   try { await fmDraftSweep(cfg); } catch (e) { console.error('draft sweep', e.message); }
   try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
+  try { await chatDriveDaily(cfg); } catch (e) { console.error('chat drive daily', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);
