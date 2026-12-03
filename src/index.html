@@ -777,6 +777,17 @@ html.pcfit #app,html.pcfitm #app{padding-bottom:0!important}
  table.cdt2 tr.mopen .fuplus{flex:none;margin:0;height:40px;padding:0 7px;font-size:13px}
  table.cdt2 tr.mopen td[data-l="Deadline"] .mut{display:block!important}
 }
+/* deal top row: pager on the left, back in the middle, address on the right */
+.dnav.dnav2{display:grid!important;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px}
+.dnav2 .dnl{display:flex;align-items:center;gap:8px;justify-self:start;min-width:0}
+.dnav2 .dnb{justify-self:center}
+.dnav2 .dna{justify-self:end;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dnav2 .dncnt{white-space:nowrap}
+@media (max-width:760px){
+ .dnav.dnav2{grid-template-columns:minmax(0,1fr) auto}
+ .dnav2 .dnb{justify-self:end}
+ .dnav2 .dna{grid-column:1/-1;justify-self:start}
+}
 /*DARK*/
 html.dark{color-scheme:dark;--ink:#e6e8ec;--mut:#98a2b3;--line:#2c3038;--bg:#111317;--gray:#1c1f25}
 html.dark body{background:#111317;color:#e6e8ec}
