@@ -294,7 +294,7 @@ const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
 const hdr = s => /[^\x20-\x7e]/.test(s) ? '=?UTF-8?B?' + utf8b64(s) + '?=' : s;
 const addrHdr = list => String(list || '').split(/[,;]+/).map(x => x.trim()).filter(Boolean).map(a => {
   const m = /^(.*)<([^>]+)>$/.exec(a); return m && m[1].trim() ? hdr(m[1].trim().replace(/^"|"$/g, '')) + ' <' + m[2].trim() + '>' : a }).join(', ');
-function buildMime({ from, to, cc, bcc, subject, html, text, files }) {
+function buildMime({ from, to, cc, bcc, subject, html, text, files, inReplyTo, references }) {
   const imgs = []; let n = 0;
   html = html.replace(/src=(["'])data:(image\/[a-z+.-]+);base64,([^"']+)\1/gi, (all, q, type, data) => { const id = 'img' + (++n) + '.' + Date.now().toString(36) + '@tcdesk'; imgs.push({ id, type, data }); return `src=${q}cid:${id}${q}` });
   const R = 'rel_' + Date.now().toString(36), A = 'alt_' + Math.random().toString(36).slice(2), M = 'mix_' + Math.random().toString(36).slice(2);
@@ -303,6 +303,7 @@ function buildMime({ from, to, cc, bcc, subject, html, text, files }) {
   if (from) L.push('From: ' + addrHdr(from));
   L.push('To: ' + addrHdr(to)); if (cc) L.push('Cc: ' + addrHdr(cc)); if (bcc) L.push('Bcc: ' + addrHdr(bcc));
   L.push('Subject: ' + hdr(subject || ''), 'MIME-Version: 1.0');
+  if (inReplyTo) { const mid = String(inReplyTo).replace(/[\r\n]/g, ''); L.push('In-Reply-To: ' + mid, 'References: ' + (references ? String(references).replace(/[\r\n]+/g, ' ') + ' ' : '') + mid); }
   if (att.length) L.push(`Content-Type: multipart/mixed; boundary="${M}"`, '', `--${M}`);
   L.push(`Content-Type: multipart/related; boundary="${R}"`, '', `--${R}`,
     `Content-Type: multipart/alternative; boundary="${A}"`, '', `--${A}`, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(utf8b64(text || '')),

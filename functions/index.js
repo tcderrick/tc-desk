@@ -317,7 +317,8 @@ async function importOne(box, id) {
   await db.doc('fmbody/' + id).set({ html, text });
   const unq = s => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   const rec = { id, tx: hit.id, thread: m.threadId || '', from: hd.from || '', to: hd.to || '', cc: hd.cc || '', subject: hd.subject || '(no subject)',
-    date: +m.internalDate || Date.now(), snippet: unq(m.snippet).slice(0, 200), atts, who: '', at: Date.now(), srv: true };
+    date: +m.internalDate || Date.now(), snippet: unq(m.snippet).slice(0, 200), atts, who: '', at: Date.now(), srv: true,
+    msgid: String(hd['message-id'] || '').trim(), refs: String(hd.references || '').trim().slice(0, 2000), replyTo: hd['reply-to'] || '' };
   // Sent by the team (from TC Desk / the team mailbox, or a teammate's own address): file it as already done, no alert.
   try { const fa = addrOf(hd.from); let ours = fa && fa === String(box).toLowerCase();
     if (!ours && fa) { if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) }; ours = _teamMails.set.has(fa); }
