@@ -642,7 +642,9 @@ function rteFontSync(){const sel=getSelection();if(!sel||!sel.rangeCount)return;
  if(r.collapsed){const el=n0.nodeType===1?n0:n0.parentNode;seen.add(nm(el))}else{const w=document.createTreeWalker(r.commonAncestorContainer.nodeType===1?r.commonAncestorContainer:r.commonAncestorContainer.parentNode,NodeFilter.SHOW_TEXT);let t;while((t=w.nextNode())){if(!t.nodeValue.trim()||!r.intersectsNode(t))continue;seen.add(nm(t.parentNode));if(seen.size>1)break}if(!seen.size)seen.add(nm(n0.nodeType===1?n0:n0.parentNode))}
  const v=seen.size===1&&!seen.has('?')?[...seen][0]:'';if(pick.value!==v)pick.value=v}
 let _rfT=null;document.addEventListener('selectionchange',()=>{clearTimeout(_rfT);_rfT=setTimeout(()=>{try{rteFontSync()}catch(e){}},60)});
-function rteHTML(id,html,extra){return `<div class="rte"><div class="rtb"><select data-rtefont title="Font"><option value="">Font</option>${RTFONTS.map(f=>`<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join('')}</select>${RTB.map(([c,l,t])=>`<button type="button" data-rte="${c}" title="${t}" class="${RTE_X.has(c)?'rtx2 ':''}${RTE_M.has(c)?'rtm':''}" ${RTE_LBL[c]?`data-lbl="${RTE_LBL[c]}"`:''}>${l}</button>`).join('')}${RTX}${extra||''}<button type="button" class="rtmore" data-rtmore title="More formatting">⋯</button></div><div class="rta mfx" contenteditable="true" id="${id}">${toHTML(html)}</div></div>`}
+function rteHTML(id,html,extra){return `<div class="rte"><div class="rtb"><select data-rtefont title="Font"><option value="">Font</option>${RTFONTS.map(f=>`<option value="${esc(f)}" style="font-family:'${esc(f)}'">${esc(f)}</option>`).join('')}</select>${RTB.map(([c,l,t])=>`<button type="button" data-rte="${c}" title="${t}" class="${RTE_X.has(c)?'rtx2 ':''}${RTE_M.has(c)?'rtm':''}" ${RTE_LBL[c]?`data-lbl="${RTE_LBL[c]}"`:''}>${l}</button>`).join('')}${RTX}${extra||''}<button type="button" class="rtmore" data-rtmore title="More formatting">⋯</button></div><div class="rta mfx" contenteditable="true" id="${id}">${htmlBal(toHTML(html))}</div></div>`}
+/* re-serialise through the parser so a stray closing tag can never end the editor box early */
+function htmlBal(h){h=String(h==null?'':h);if(!/<\//.test(h))return h;try{const t=document.createElement('template');t.innerHTML=h;return t.innerHTML}catch(e){return h}}
 const sigBody=()=>{const t=myTC();return `<b style="font-size:15px">${esc(t.name||(window.TCD_WS?'':'Derrick Do'))}</b><br><span style="color:#667085">Certified Transaction Coordinator</span><br>${esc(t.phone||'')}${t.phone&&t.email?' | ':''}${t.email?`<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>`:''}`};
 const SIGPH='<div class="sigph" contenteditable="false">Click to add a photo</div>';
 function sigLayout(n){if(n==='lay1')return `<table style="border-collapse:collapse"><tr><td style="padding:0 14px 0 0;vertical-align:top">${SIGPH}</td><td style="vertical-align:top;border-left:3px solid #c8102e;padding:2px 0 2px 14px;font-family:Arial,sans-serif;font-size:13px;line-height:1.5">${sigBody()}</td></tr></table><br>`;
@@ -2455,7 +2457,10 @@ const COND_RE=/\{\{\s*#(if|ifnot|unless)\s+([^}]+?)\s*\}\}((?:(?!\{\{\s*#(?:if|i
 const hasConds=t=>/\{\{\s*#(if|ifnot|unless)\b/i.test(String(t||''));
 function applyConds(t,get){let s=String(t||'');if(!hasConds(s))return s;let g=0;const BR=/^(?:\s|<br\s*\/?>|\n)+|(?:\s|<br\s*\/?>|\n)+$/g;
  while(COND_RE.test(s)&&g++<300){s=s.replace(COND_RE,(all,kind,expr,body)=>{const parts=body.split(/\{\{\s*else\s*\}\}/i);let ok=condEval(expr,get);if(kind.toLowerCase()!=='if')ok=!ok;let out=ok?parts[0]:(parts.slice(1).join('')||'');
-  if(/^\s*(<br\s*\/?>|\n)/i.test(out)&&/(<br\s*\/?>|\n)\s*$/i.test(out))out=out.replace(BR,'');return out.replace(/<[^>]*>/g,'').trim()||/<img/i.test(out)?out:'\u0007'})}
+  /* the hidden branch can start or end inside a different line/tag than the shown one: keep its tags (not its text) so the email's HTML stays balanced */
+  const skel=x=>(String(x||'').match(/<\/?(?!br\b|img\b)[a-z][^>]*>/gi)||[]).join('');const pre=ok?'':skel(parts[0]),post=ok?skel(parts.slice(1).join('')):'';
+  const fin=v=>pre+v+post;
+  if(/^\s*(<br\s*\/?>|\n)/i.test(out)&&/(<br\s*\/?>|\n)\s*$/i.test(out))out=out.replace(BR,'');return out.replace(/<[^>]*>/g,'').trim()||/<img/i.test(out)?fin(out):skel(body)+'\u0007'})}
  s=s.replace(/<(div|p)[^>]*>(?:\s|<br\s*\/?>)*\u0007(?:\s|<br\s*\/?>)*<\/\1>/gi,'').replace(/\u0007[ \t]*(<br\s*\/?>|\r?\n)?/gi,'');
  return s.replace(/\{\{\s*(?:else|\/(?:if|ifnot|unless))\s*\}\}/gi,'')}
 const condGet=(tx,m)=>k=>SUMF[k]?(sumField(tx,k)?'Yes':''):m[k];
