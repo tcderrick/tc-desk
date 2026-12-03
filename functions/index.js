@@ -901,6 +901,21 @@ async function mailRuleSweep() {
     catch (e) { if (e.status === 404 || /not found/i.test(e.message)) await d.ref.delete().catch(() => {}); else console.warn('mail rule', e.message); }
   }
 }
+// One-time: fill in the Message-ID on emails filed before replies needed it (so replies stay in the same conversation).
+async function fmMsgidFill(cfg) {
+  const ref = db.doc('srv/msgidfill'); const st = (await ref.get()).data() || {}; if (st.done) return;
+  const box = mailboxOf(cfg); if (!box) return;
+  let q = db.collection('fmail').orderBy(admin.firestore.FieldPath.documentId()).limit(60); if (st.cur) q = q.startAfter(st.cur);
+  const sn = await q.get(); if (!sn.size) { await ref.set({ done: true }, { merge: true }); return; }
+  for (const d of sn.docs) {
+    const x = dec(d.data()); if (x.msgid || x.del) continue;
+    try { const m = await gmail(x.login || box, `messages/${d.id}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References&metadataHeaders=Reply-To`);
+      const h = {}; ((m.payload && m.payload.headers) || []).forEach(y => h[y.name.toLowerCase()] = y.value);
+      if (h['message-id']) { Object.assign(x, { msgid: String(h['message-id']).trim(), refs: String(h.references || '').slice(0, 2000), replyTo: h['reply-to'] || '' }); await d.ref.set(enc(clean(x))); }
+    } catch (e) {}
+  }
+  await ref.set({ cur: sn.docs[sn.docs.length - 1].id }, { merge: true });
+}
 exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
   const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
   try { const info = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + await saToken())).json(); p.clientId = info.azp || info.aud || ''; } catch (e) {}
@@ -915,6 +930,7 @@ exports.tick = onSchedule({ schedule: 'every 1 minutes', memory: '512MiB', timeo
   try { await reqRemind(cfg); } catch (e) { console.error('req remind', e.message); }
   try { await chatDriveDaily(cfg); } catch (e) { console.error('chat drive daily', e.message); }
   try { await mailRuleSweep(); } catch (e) { console.error('mail rules', e.message); }
+  try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);

@@ -50,7 +50,8 @@ const dbShim = {
       doc: id => ({
         set: data => setDoc(doc(fs, path, id), enc(JSON.parse(JSON.stringify(data)))),
         delete: () => deleteDoc(doc(fs, path, id)),
-        get: async () => { const d = await getDoc(doc(fs, path, id)); return d.exists() ? dec(d.data()) : null }
+        get: async () => { const d = await getDoc(doc(fs, path, id)); return d.exists() ? dec(d.data()) : null },
+        onSnapshot: (next, err) => onSnapshot(doc(fs, path, id), s => next({ id, exists: s.exists(), data: () => s.exists() ? dec(s.data()) : undefined }), e => { console.error(path + '/' + id, e); err && err(e); })
       }),
       onSnapshot(next, err) {
         // Show what's saved on this device right away, then update when the server answers.
@@ -344,6 +345,14 @@ window.tcdMail = {
       files.push({ name: f.name, type: f.type, data: btoa(s) });
     }
     const mime = buildMime(Object.assign({}, m, { files }));
+    // Small emails go through the plain JSON endpoint (it answers the browser reliably and can keep the reply in its
+    // Gmail conversation with threadId). Big ones with attachments still use the upload endpoint.
+    if (mime.length < 3500000) {
+      const raw = btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const send = body => gfetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', body: JSON.stringify(body) });
+      if (m.threadId) { try { return await send({ raw, threadId: m.threadId }); } catch (e) { if (e.code === 'reauth' || !(e.status === 400 || e.status === 404)) throw e; } }
+      return send({ raw });
+    }
     return gfetch('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media', { method: 'POST', body: mime, headers: { 'Content-Type': 'message/rfc822' } });
   }
 };
