@@ -715,8 +715,9 @@ html.dark .fmlink{background:#1b2540;border-color:#2e3d66;color:#dbe4f5}
 .tpdfov{position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.tpdfbox{background:#fff;color:#1d2330;border-radius:12px;width:min(1000px,94vw);max-height:92vh;display:flex;flex-direction:column;padding:12px 14px;box-sizing:border-box}html.dark .tpdfbox{background:#222;color:#eee}
 .tpdfhd{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}.tpdfhd b{margin-right:6px}.tpdfhd button,.tpdfhd a{border:1px solid #d0d5dd;background:none;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px;text-decoration:none}.tpdfv{flex:1;min-height:0;overflow:auto;background:#475467;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:10px}.tpdfv .pdfp{width:100%;max-width:1000px;margin:0 auto;background:#fff;flex:none}.tpdfv canvas{width:100%;height:auto;display:block}
 td[data-l="Follow up on"]{white-space:nowrap}
-td[data-l="Follow up on"] input{width:100%}
-.fuplus{display:block;margin-top:4px;padding:2px 8px;font-size:12px;border:1px solid var(--line,#d0d5dd);border-radius:6px;background:transparent;color:inherit;cursor:pointer;vertical-align:middle}
+td[data-l="Follow up on"] input{width:calc(100% - 46px)!important;display:inline-block}
+.cdhd{min-width:0}.cdhd .cdlblin{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}.cdt2 td:first-child{overflow:hidden}
+.fuplus{display:inline-block;margin-left:4px;padding:5px 7px;font-size:12px;border:1px solid var(--line,#d0d5dd);border-radius:6px;background:transparent;color:inherit;cursor:pointer;vertical-align:middle}
 .fuplus:hover{background:rgba(127,127,127,.12)}
 span.linkbtn{cursor:pointer}
 .lfhide,.cfhide{display:none!important}
