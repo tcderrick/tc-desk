@@ -37,7 +37,7 @@ async function isTeam(email) {
 async function status(patch) {
   const ref = db.doc('settings/srvstatus'); const cur = (await ref.get()).data() || {};
   const next = Object.assign({}, cur, patch, { id: 'srvstatus' });
-  const keys = ['ok', 'sendOk', 'mailOk', 'watchOk', 'err', 'mailErr', 'watchErr', 'outErr', 'box', 'clientId'];
+  const keys = ['ok', 'sendOk', 'mailOk', 'watchOk', 'err', 'mailErr', 'watchErr', 'outErr', 'box', 'clientId', 'archErr'];
   const changed = keys.some(k => JSON.stringify(cur[k]) !== JSON.stringify(next[k]));
   if (changed || !cur.at || Date.now() - cur.at > 10 * 60e3) { next.at = Date.now(); next.updatedAt = Date.now(); await ref.set(clean(next)); }
 }
@@ -231,6 +231,22 @@ async function intakeOne(box, id, kind) {
   await ref.set(enc(msg));
 }
 let _teamMails = { at: 0, set: new Set() };
+/* Settings → Sending → "File email copies in the inbox": 'ours' (default) archives copies of emails the team sent,
+   'all' archives everything that was only addressed to a file address, 'off' leaves the inbox alone.
+   Needs the gmail.modify scope added to TC Desk's domain-wide access; until then it reports why in Settings. */
+async function fmSkipInbox(box, id, rec, hd) {
+  const cfg = await setting('sending'); const mode = cfg.fmSkip || 'ours'; if (mode === 'off') return;
+  if (mode === 'ours' && !rec.done) return;
+  if (mode === 'all' && !rec.done) {
+    // someone wrote to the team address directly as well: leave it in the inbox
+    const direct = splitList([hd.to, hd.cc].join(',')).map(addrOf).some(a => a === String(box).toLowerCase());
+    if (direct) return;
+  }
+  let tok; try { tok = await mailToken(box, ['https://www.googleapis.com/auth/gmail.modify']); }
+  catch (e) { await status({ archErr: 'To keep file email copies out of the inbox, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
+  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ removeLabelIds: ['INBOX', 'UNREAD'] }) });
+  await status({ archErr: r.ok ? '' : 'Gmail would not archive filed copies (' + r.status + ')' });
+}
 async function importOne(box, id) {
   const md = await gmail(box, `messages/${id}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Delivered-To&metadataHeaders=X-Original-To`);
   if ((md.labelIds || []).includes('DRAFT')) return null; // a draft still being written (Gmail saves a copy every few seconds), not a sent email
@@ -278,6 +294,8 @@ async function importOne(box, id) {
     if (!ours && fa) { if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) }; ours = _teamMails.set.has(fa); }
     if (ours) rec.done = { by: 'Sent by the team', at: Date.now(), auto: true }; } catch (e) { console.warn('ours', e.message); }
   await db.doc('fmail/' + id).set(rec);
+  // Keep the team inbox clean: once filed, take the copy out of the Inbox (it stays in All Mail / Sent and on the deal).
+  try { await fmSkipInbox(box, id, rec, hd); } catch (e) { console.warn('skip inbox', e.message); }
   return { rec, addr: hit.addr };
 }
 /* ---------- push helpers: each device picks which kinds it gets (push/{token}.types[kind] === false turns one off) ---------- */
