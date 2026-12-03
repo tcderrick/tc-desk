@@ -235,30 +235,57 @@ let _teamMails = { at: 0, set: new Set() };
    Reopened → the label comes off and it goes back to the inbox. Settings → Sending → "When a file email is marked done".
    Needs the same gmail.modify scope as below. */
 const GM_MOD = 'https://www.googleapis.com/auth/gmail.modify';
-async function gmOldLabel(tok) {
-  const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; if (st.old) return st.old;
+async function gmLabelId(tok, name) {
+  name = String(name || '').trim().replace(/\/+$/, ''); if (!name) return '';
+  const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {};
+  if (map[name]) return map[name];
   const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
   const L = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: H })).json();
-  let lb = (L.labels || []).find(x => x.name === '.old');
-  if (!lb) { const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify({ name: '.old', labelListVisibility: 'labelShow', messageListVisibility: 'show' }) }); lb = await r.json(); if (!r.ok) throw new Error((lb.error || {}).message || 'Could not create the .old label'); }
-  await ref.set({ old: lb.id }, { merge: true }); return lb.id;
+  let lb = (L.labels || []).find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!lb) {
+    // make the parent first so Gmail shows the new label nested under it
+    if (name.includes('/')) await gmLabelId(tok, name.slice(0, name.lastIndexOf('/')));
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }) });
+    lb = await r.json(); if (!r.ok) throw new Error((lb.error || {}).message || 'Could not create the label ' + name);
+  }
+  const st2 = (await ref.get()).data() || {}; await ref.set({ names: Object.assign({}, st2.names || {}, { [name]: lb.id }) }, { merge: true });
+  return lb.id;
 }
+// What to do in Gmail when a File email is marked done (Settings → Sending). Defaults match the first version.
+function fmDoneCfg(cfg) {
+  if (cfg.fmDoneArch === false && !cfg.fmDoneV2) return null;
+  return {
+    label: cfg.fmDoneLabel != null ? String(cfg.fmDoneLabel) : '',
+    prop: !!cfg.fmDoneProp, parent: String(cfg.fmDonePropParent || '').trim(),
+    read: cfg.fmDoneRead !== false, act: cfg.fmDoneAct || 'archive'
+  };
+}
+const propLabel = (parent, addr) => { const a = String(addr || '').split(',')[0].replace(/[\/\\]/g, '-').trim(); return a ? (parent ? parent.replace(/\/+$/, '') + '/' : '') + a : ''; };
 exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB' }, async ev => {
   const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
   const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!b || !a || a.del) return; // new mail is handled when it's filed
   const was = !!b.done, now = !!a.done; if (was === now) return;
-  const cfg = await setting('sending'); if (cfg.fmDoneArch === false) return;
+  const cfg = await setting('sending'); const D = fmDoneCfg(cfg); if (!D || D.act === 'off') return;
   const box = mailboxOf(cfg); if (!box) return;
-  let tok; try { tok = await mailToken(box, [GM_MOD]); } catch (e) { await status({ archErr: 'To label and archive done file emails in Gmail, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
+  let tok; try { tok = await mailToken(box, [GM_MOD]); } catch (e) { await status({ archErr: 'To change done file emails in Gmail, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
+  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+  const base = a.thread ? `https://gmail.googleapis.com/gmail/v1/users/me/threads/${a.thread}` : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ev.params.id}`;
+  const call = async (path, body) => { const r = await fetch(base + path, { method: 'POST', headers: H, body: body ? JSON.stringify(body) : undefined }); if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} throw new Error(m || 'Gmail ' + r.status); } };
   try {
-    const old = await gmOldLabel(tok);
-    const body = now ? { addLabelIds: [old], removeLabelIds: ['INBOX', 'UNREAD'] } : { addLabelIds: ['INBOX'], removeLabelIds: [old] };
-    const url = a.thread ? `https://gmail.googleapis.com/gmail/v1/users/me/threads/${a.thread}/modify` : `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ev.params.id}/modify`;
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} if (r.status === 404) await db.doc('srv/gmlabel').set({ old: '' }, { merge: true }); throw new Error(m || 'Gmail ' + r.status); }
+    const ids = [];
+    if (D.label.trim()) ids.push(await gmLabelId(tok, D.label));
+    if (D.prop) { const tx = await txFor(a.tx); const nm = propLabel(D.parent, ((tx && tx.f) || {}).address); if (nm) ids.push(await gmLabelId(tok, nm)); }
+    if (now) {
+      const rm = []; if (D.read) rm.push('UNREAD'); if (D.act === 'archive' || D.act === 'trash') rm.push('INBOX');
+      if (ids.length || rm.length) await call('/modify', { addLabelIds: ids, removeLabelIds: rm });
+      if (D.act === 'trash') await call('/trash');
+    } else {
+      if (D.act === 'trash') { try { await call('/untrash'); } catch (e) {} }
+      await call('/modify', { addLabelIds: D.act === 'keep' ? [] : ['INBOX'], removeLabelIds: ids });
+    }
     await status({ archErr: '' });
-  } catch (e) { console.warn('fm done gmail', e.message); await status({ archErr: 'Gmail could not label/archive a done file email: ' + e.message }); }
+  } catch (e) { console.warn('fm done gmail', e.message); if (/not found|invalid label/i.test(e.message)) await db.doc('srv/gmlabel').set({ names: {} }, { merge: true }); await status({ archErr: 'Gmail could not update a done file email: ' + e.message }); }
 });
 /* Settings → Sending → "File email copies in the inbox": 'ours' (default) archives copies of emails the team sent,
    'all' archives everything that was only addressed to a file address, 'off' leaves the inbox alone.
