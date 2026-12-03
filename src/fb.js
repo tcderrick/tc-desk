@@ -293,7 +293,9 @@ async function gmailToken(force) {
 const utf8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s) };
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
 const hdr = s => /[^\x20-\x7e]/.test(s) ? '=?UTF-8?B?' + utf8b64(s) + '?=' : s;
-const addrHdr = list => String(list || '').split(/[,;]+/).map(x => x.trim()).filter(Boolean).map(a => {
+// split a list of addresses on commas, but not the comma inside a quoted name ("Morgan, Michelle" <m@x.com>)
+const splitList = v => { const out = []; let cur = '', q = false, a = false; for (const ch of String(v || '')) { if (ch === '"') q = !q; else if (ch === '<') a = true; else if (ch === '>') a = false; if ((ch === ',' || ch === ';' || ch === '\n') && !q && !a) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+const addrHdr = list => splitList(list).map(a => {
   const m = /^(.*)<([^>]+)>$/.exec(a); return m && m[1].trim() ? hdr(m[1].trim().replace(/^"|"$/g, '')) + ' <' + m[2].trim() + '>' : a }).join(', ');
 function buildMime({ from, to, cc, bcc, subject, html, text, files, inReplyTo, references }) {
   const imgs = []; let n = 0;
