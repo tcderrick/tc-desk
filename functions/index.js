@@ -331,7 +331,13 @@ async function importOne(box, id) {
 // Copy one Gmail message (from the team mailbox, or a teammate's own mailbox when they file it from the Mail tab) onto a deal.
 async function importFull(box, id, hit, extra) {
   extra = extra || {};
-  if ((await db.doc('fmail/' + id).get()).exists) return null;
+  const ex = await db.doc('fmail/' + id).get();
+  if (ex.exists) {
+    if (!extra.refile) return null;
+    const x = dec(ex.data()); if (x.tx === hit.id && !x.del) return null;
+    x.tx = hit.id; delete x.del; x.at = Date.now(); if (extra.rec) Object.assign(x, extra.rec);
+    await db.doc('fmail/' + id).set(enc(clean(x))); return x;
+  }
   const m = await gmail(box, `messages/${id}?format=full`);
   if ((m.labelIds || []).includes('DRAFT')) return null;
   const hd = {}; ((m.payload && m.payload.headers) || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
@@ -851,13 +857,13 @@ exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', ti
    The server reads that person's mailbox (domain-wide access), copies every message of the thread onto the deal's
    File email tab, adds the property label in their Gmail (Settings → Sending), and with auto keeps filing new replies. */
 async function mailThreadFile(login, thread, txId, onlyNew) {
-  const tx = await txFor(txId); if (!tx) throw new Error('That deal was not found');
+  let tx = await txFor(txId); if (!tx) { await new Promise(r => setTimeout(r, 6000)); tx = await txFor(txId); } if (!tx) throw new Error('That deal was not found');
   const hit = { id: txId, addr: (tx.f || {}).address || '' };
   const t = await gmail(login, `threads/${thread}?format=minimal`); let n = 0;
   for (const m of (t.messages || [])) {
     if ((m.labelIds || []).includes('DRAFT')) continue;
     if (onlyNew && (await db.doc('fmail/' + m.id).get()).exists) continue;
-    try { const r = await importFull(login, m.id, hit, { rec: { login, via: 'mail' } }); if (r) n++; } catch (e) { console.warn('mail file', m.id, e.message); }
+    try { const r = await importFull(login, m.id, hit, { rec: { login, via: 'mail' }, refile: !onlyNew }); if (r) n++; } catch (e) { console.warn('mail file', m.id, e.message); }
   }
   return n;
 }
