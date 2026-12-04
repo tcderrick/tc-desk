@@ -353,6 +353,8 @@ window.tcdMail = {
   wantRead() { wantRead = true },
   readReady: () => srvMailOk() || !!(gTok && gRead && Date.now() < gExp - 60000),
   viaServer: () => srvMailOk(),
+  // property labels and Gmail filters (server only)
+  async lbl(op) { if (!srvMailOk()) throw new Error('Labels and filters are managed from the hosted TC Desk site'); return srvMailCall({ lbl: op }) },
   connectRead() { wantRead = true; return gmailToken(true) },
   async gget(path) {
     if (srvMailOk()) {

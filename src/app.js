@@ -3604,7 +3604,7 @@ function renderMail(){const M=MV();if(!mailOn()){app.innerHTML=top()+`<div class
  let rows;if(M.view==='assigned'||M.view==='mentions')rows=mailFmRows(M.view);else if(M.view==='followup')rows=mailFuRows();else if(M.view==='snoozed')rows=mailSnzRows();else if(M.view==='scheduled')rows=mailSchRows();else{let L=M.list.map(id=>M.th[id]).filter(Boolean);if(M.view==='needs')L=L.filter(t=>!mailFiledTx(t)&&mailSuggest(t));rows=L.length?L.map(mailRow).join('')+(M.next&&M.view!=='needs'?`<div style="padding:12px;text-align:center"><button class="btn sm" data-mail="more20" ${M.loading?'disabled':''}>${M.loading?'Loading…':'Load 20 more'}</button></div>`:M.loading?'<p class="mut small" style="padding:12px;text-align:center">Loading…</p>':''):`<p class="mut" style="padding:16px">${M.loading?'Loading…':M.view==='needs'?'Nothing waiting to be filed.':'No emails here.'}</p>`}
  const sure=M.view==='inbox'||M.view==='needs'?M.list.map(id=>M.th[id]).filter(t=>t&&!mailFiledTx(t)&&(mailSuggest(t)||{}).sure):[];
  const _cmp=document.querySelector('.mlcomp');const _af=document.activeElement;const _afId=_af&&_cmp&&_cmp.contains(_af)?_af.id:'';const _sel=_afId?[_af.selectionStart,_af.selectionEnd]:null;
- app.innerHTML=top()+`<div class="mlwrap">${mailNav()}<div class="mllist"><div class="mlbar"><input id="mlQ" type="search" placeholder="Search mail" value="${esc(M.q)}"><button class="btn sm ghost" data-mail="reload" title="Check for new email">↻</button>${M.view.startsWith('label:')||M.view==='sent'||(M.view==='inbox'&&M.q)?`<button class="btn sm ${M.inOnly?'pri':'ghost'}" data-mail="inonly" title="Only show conversations still in your inbox">Inbox only</button>`:''}${sure.length&&prefs().mailAuto===false?`<button class="btn sm" data-mail="fileall">File ${sure.length} sure one${sure.length===1?'':'s'}</button>`:''}</div>${M.err?`<p class="warn" style="margin:10px">${esc(M.err)}</p>`:''}<div class="mlrows">${(()=>{const me=prefs().me;let sn={};try{sn=JSON.parse(localStorage.getItem('tcd_asgseen')||'{}')}catch(e){}const n=M.view==='inbox'&&me?(S.fmail||[]).filter(x=>!x.del&&!x.done&&x.who===me&&!sn[x.thread||x.id]).reduce((a,x)=>a.add(x.thread||x.id),new Set()).size:0;return n?`<button class="mlasg" data-mail="view" data-v="assigned">📌 ${n} email${n===1?'':'s'} assigned to you. Open them to mark uploaded or done →</button>`:''})()}${rows}</div></div><div class="mlpane" id="mlPane">${mailPaneHTML()}</div></div>`;
+ app.innerHTML=top()+`<div class="mlwrap">${mailNav()}<div class="mllist"><div class="mlbar"><input id="mlQ" type="search" placeholder="Search mail" value="${esc(M.q)}"><button class="btn sm ghost" data-mail="reload" title="Check for new email">↻</button><button class="btn sm ghost" data-mail="proplbl" title="Property labels and Gmail filters">🏷</button>${M.view.startsWith('label:')||M.view==='sent'||(M.view==='inbox'&&M.q)?`<button class="btn sm ${M.inOnly?'pri':'ghost'}" data-mail="inonly" title="Only show conversations still in your inbox">Inbox only</button>`:''}${sure.length&&prefs().mailAuto===false?`<button class="btn sm" data-mail="fileall">File ${sure.length} sure one${sure.length===1?'':'s'}</button>`:''}</div>${M.err?`<p class="warn" style="margin:10px">${esc(M.err)}</p>`:''}<div class="mlrows">${(()=>{const me=prefs().me;let sn={};try{sn=JSON.parse(localStorage.getItem('tcd_asgseen')||'{}')}catch(e){}const n=M.view==='inbox'&&me?(S.fmail||[]).filter(x=>!x.del&&!x.done&&x.who===me&&!sn[x.thread||x.id]).reduce((a,x)=>a.add(x.thread||x.id),new Set()).size:0;return n?`<button class="mlasg" data-mail="view" data-v="assigned">📌 ${n} email${n===1?'':'s'} assigned to you. Open them to mark uploaded or done →</button>`:''})()}${rows}</div></div><div class="mlpane" id="mlPane">${mailPaneHTML()}</div></div>`;
  mailPaneAfter();const slot=document.querySelector('.mlcomp');if(slot&&_cmp&&_cmp.dataset.th===(M.comp||{}).thid){slot.replaceWith(_cmp);if(_afId){const el=document.getElementById(_afId);if(el){el.focus();try{el.selectionStart=_sel[0];el.selectionEnd=_sel[1]}catch(e){}}}}}
 function mailPaneHTML(){const M=MV();if(M.sel&&M.th[M.sel])mailDraftAuto(M.th[M.sel]);const th=M.th[M.sel];if(!th)return `<div class="mut" style="padding:40px;text-align:center">Pick an email.</div>`;
  const ftx=mailFiledTx(th);const sug=!ftx?mailSuggest(th):null;const fm=mailRecsOf(th).sort((a,b)=>(a.date||0)-(b.date||0));const root=fm[0];const mem=S.members||[];
@@ -3663,10 +3663,81 @@ function mailNote(thid){const ta=$('#mlNote');const v=ta&&ta.value.trim();if(!v)
  else{const k=mailNoteKey(th);const L=mailNotesFor(th).concat([n]);S.mailNotesK=Object.assign({},S.mailNotesK,{[k]:L});db.collection('mailnote').doc(k).set({login:mailMe(),thread:thid,msgid:th.first.msgid||'',subject:th?th.subject:'',notes:L,at:Date.now()}).catch(dbErr)}
  if(men.length)toast(men.join(', ')+(root?' will be notified':' will see it when they open this email (if it reached their inbox too)'));
  ta.value='';const p=$('#mlPane');if(p){p.innerHTML=mailPaneHTML();mailPaneAfter()}}
+/* ---- 🏷 Property labels: one Gmail label per deal ("Main 123 St") plus a Gmail filter that labels new mail about it.
+   Each person's own labels and filters; nothing here touches a teammate's Gmail. ---- */
+const ML_DIRW=/^(n|s|e|w|ne|nw|se|sw|north|south|east|west)$/;
+function mlFind(t){const M=MV();const a=String(t.f.address||'').split(',')[0].trim();const mm=/^(\d+[A-Za-z]?)\s+(.+)$/.exec(a);if(!mm)return null;const num=mm[1].toLowerCase();
+ const words=calStreet(a).toLowerCase().split(' ').slice(1).map(w=>w.replace(/[^\w]/g,'')).filter(w=>w.length>2&&!ML_SFX.has(w)&&!ML_LEAD.has(w)&&!ML_ART.has(w)&&!/^(unit|apt|ste|suite)$/.test(w)).sort((x,y)=>y.length-x.length);
+ if(!words.length)return null;const tok=seg=>seg.toLowerCase().split(/[\s\-_.]+/);
+ return (M.labels||[]).find(l=>{const W=tok(l.name.split('/').pop());return W.includes(num)&&W.includes(words[0])})||null}
+function mlLabelOf(t){const M=MV();const mine=mailMyLbl(t);return (mine&&(M.labels||[]).find(l=>l.name.toLowerCase()===mine.toLowerCase()))||mlFind(t)}
+/* Gmail search for mail about the deal: "123 Main" catches 123 Main St and 123 Main Street */
+function mlQuery(t){const a=String(t.f.address||'').split(',')[0].trim();const T=a.split(/\s+/);const num=T[0];const u=T.findIndex((w,i)=>i>1&&/^(#|unit|apt|ste|suite)/i.test(w));const body=u>0?T.slice(1,u):T.slice(1);
+ const lw=w=>w.toLowerCase().replace(/\./g,'');while(body.length>1&&(ML_SFX.has(lw(body[body.length-1]))||ML_DIRW.test(lw(body[body.length-1]))))body.pop();
+ const full=num+' '+body.join(' ');const ab=calStreet(full+' St').split(' ').slice(0,-1).join(' ');const V=[...new Set([full,ab].map(x=>x.trim()))];
+ return V.length>1?'('+V.map(v=>'"'+v+'"').join(' OR ')+')':'"'+V[0]+'"'}
+function mlParent(){const M=MV();const cfg=setGet('sending')||{};return String(cfg.fmDonePropParent||'').trim().replace(/\/+$/,'')||((M.labels||[]).some(l=>l.name==='..Property Files')?'..Property Files':'')||(()=>{const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i+1)))c[l.name.slice(0,i)]=(c[l.name.slice(0,i)]||0)+1});return Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||''})()}
+function mlSugg(t,lbl){const base=lbl?lbl.name.slice(0,lbl.name.lastIndexOf('/')+1):(mlParent()?mlParent()+'/':'');return base+mailLblFmt(t.f.address)}
+const mlLblDeals=()=>(S.tx||[]).filter(t=>t&&t.f&&!isArchTx(t)&&isOpen(t)&&/^\d/.test(String(t.f.address||'').trim()));
+async function mlReloadLabels(){const M=MV();try{const L=await mgGet('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort(mailLblCmp)}catch(e){}}
+/* make or rename the label, remember it on the deal, add the filter and label the mail already there */
+async function mlFix(t,name,query,filters){const call=o=>window.tcdMail.lbl(o);let lbl=mlLabelOf(t);name=String(name||'').trim();if(!name)return 'no name';let id;
+ if(!lbl){id=(await call({op:'create',name})).id}else{id=lbl.id;if(lbl.name!==name)await call({op:'rename',id,name})}
+ mailSetMyLbl(t,name);let n=0;
+ if(filters&&query&&!filters.some(f=>((f.action||{}).addLabelIds||[]).includes(id))){const r=await call({op:'fadd',query,labelId:id});filters.push(r.filter||{action:{addLabelIds:[id]},criteria:{query}});try{n=(await call({op:'applyq',query,labelId:id})).n||0}catch(e){}}
+ return {id,n}}
+function mlFDesc(f){const c=f.criteria||{};return [c.from&&'from: '+c.from,c.to&&'to: '+c.to,c.subject&&'subject: '+c.subject,c.query,c.negatedQuery&&'not: '+c.negatedQuery,c.hasAttachment&&'has attachment'].filter(Boolean).join(' · ')||'(any mail)'}
+function mlFAct(f){const M=MV();const a=f.action||{};const nm=id=>{const l=(M.labels||[]).find(x=>x.id===id);return l?l.name:/^[A-Z_]+$/.test(id)?id:null};
+ const out=(a.addLabelIds||[]).map(id=>{const n=nm(id);return n?'→ '+n:'→ (deleted label)'});(a.removeLabelIds||[]).forEach(id=>out.push(id==='INBOX'?'skip inbox':id==='UNREAD'?'mark read':'remove '+(nm(id)||id)));if(a.forward)out.push('forward to '+a.forward);return out.join(' · ')}
+function mlUndo(md,msg,fn){const box=md.querySelector('.mbox');const d=document.createElement('div');d.className='mlpundo';d.innerHTML=esc(msg)+' <button class="btn sm">Undo</button>';box.prepend(d);const t=setTimeout(()=>d.remove(),10e3);d.querySelector('button').onclick=()=>{clearTimeout(t);d.remove();fn()}}
+async function mailPropModal(){const M=MV();const me=mailMe();const md=aiModal(`<h3 style="margin:0">Property labels</h3><div class="mut small" style="margin:6px 0">Loading your labels and filters…</div>`);
+ await mlReloadLabels();let filters=null,ferr='';try{filters=(await window.tcdMail.lbl({op:'filters'})).filters||[]}catch(e){ferr=e.message||String(e)}
+ const draw=()=>{const deals=mlLblDeals().sort((a,b)=>String(a.f.address).localeCompare(String(b.f.address)));const used=new Set();
+  const rows=deals.map(t=>{const lbl=mlLabelOf(t);if(lbl){used.add(lbl.id);if(!mailMyLbl(t))mailSetMyLbl(t,lbl.name)}const sugg=mlSugg(t,lbl);const hasF=lbl&&filters&&filters.some(f=>((f.action||{}).addLabelIds||[]).includes(lbl.id));
+   const todo=[!lbl?'Create label':lbl.name!==sugg?'Rename':'',filters&&!hasF?'Add filter':''].filter(Boolean);
+   return `<tr data-tx="${t.id}"><td>${esc(String(t.f.address).split(',')[0])}</td><td>${lbl?esc(lbl.name):'<span class="mut">none</span>'}</td><td><input class="mlpn" value="${esc(sugg)}"></td><td><input class="mlpq" value="${esc(mlQuery(t))}"></td><td>${hasF?'<span class="ok">✓ filter</span>':filters?'<span class="warn">no filter</span>':''}</td><td>${todo.length?`<button class="btn sm pri" data-pp="fix">${todo.join(' + ')}</button>`:'<span class="ok">✓</span>'}</td></tr>`}).join('');
+  const crit=f=>JSON.stringify(f.criteria||{});const seen={};(filters||[]).forEach(f=>{seen[crit(f)]=(seen[crit(f)]||0)+1});
+  const dealLbl=new Set(deals.map(t=>{const l=mlLabelOf(t);return l&&l.id}).filter(Boolean));
+  const fl=(filters||[]).map(f=>{const a=(f.action||{}).addLabelIds||[];const flags=[];if(a.some(id=>!/^[A-Z_]+$/.test(id)&&!(M.labels||[]).some(l=>l.id===id)))flags.push('its label was deleted');if(seen[crit(f)]>1)flags.push('duplicate');
+   const prop=a.map(id=>(M.labels||[]).find(l=>l.id===id)).filter(l=>l&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.split('/').pop()));if(prop.length&&!prop.some(l=>dealLbl.has(l.id)))flags.push('not an open deal');
+   const fd=(f.criteria||{}).from;if(fd&&!(f.criteria||{}).query&&prop.length)flags.push('matches a sender, so other deals with this person get labeled too');return {f,flags}}).sort((x,y)=>y.flags.length-x.flags.length);
+  const other=(M.labels||[]).filter(l=>!used.has(l.id)&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.split('/').pop())&&/^\d/.test(l.name.split('/').pop()));
+  const mp=(setGet('mailprops')||{})[me]||{};
+  md.querySelector('.mbox').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Property labels</h3><button class="btn sm ghost" data-m="no">Close</button></div>
+   <div class="mut small" style="margin:4px 0 10px">One Gmail label per open deal, named street first ("Main 123 St"). The filter labels new mail that mentions the address, and adding one also labels the mail already in your Gmail. Only your own Gmail changes. You can edit a name or search before clicking.</div>
+   <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px"><button class="btn sm pri" data-pp="all">Fix all</button><label class="row small" style="gap:6px"><input type="checkbox" id="mlpAuto" ${mp.auto?'checked':''} style="width:auto"> Make the label and filter automatically for new deals</label></div>
+   ${ferr?`<p class="warn small">${esc(ferr)}</p>`:''}
+   <div class="mlpp"><table><tr><th>Deal</th><th>Label now</th><th>Label name</th><th>Filter search</th><th></th><th></th></tr>${rows||'<tr><td colspan="6" class="mut">No open deals with a street address.</td></tr>'}</table></div>
+   ${filters?`<h4 style="margin:16px 0 6px">Your Gmail filters (${filters.length})</h4><div class="mlpp"><table>${fl.map(({f,flags})=>`<tr data-fid="${esc(f.id||'')}"><td>${esc(mlFDesc(f))}</td><td>${esc(mlFAct(f))}</td><td>${flags.length?`<span class="warn">${esc(flags.join(' · '))}</span>`:''}</td><td><button class="btn sm ghost" data-pp="fdel" title="Delete this filter (Undo for a few seconds)">Delete</button></td></tr>`).join('')||'<tr><td class="mut">No filters yet.</td></tr>'}</table></div>`:''}
+   ${other.length?`<h4 style="margin:16px 0 6px">Labels in address order, not on an open deal (${other.length})</h4><div class="mlpp"><table>${other.map(l=>{const seg=l.name.split('/').pop();const nn=l.name.slice(0,l.name.length-seg.length)+mailLblFmt(seg);return `<tr data-lid="${l.id}"><td>${esc(l.name)}</td><td>${nn!==l.name?`<input class="mlpn" value="${esc(nn)}">`:''}</td><td>${nn!==l.name?'<button class="btn sm" data-pp="ren">Rename</button>':''}</td></tr>`}).join('')}</table></div>`:''}`;
+ };
+ draw();
+ const busy=async(b,fn)=>{b.disabled=true;const tx0=b.textContent;b.textContent='…';try{await fn()}catch(e){toast(e.message||String(e));b.disabled=false;b.textContent=tx0;return false}return true};
+ md.querySelector('.mbox').onchange=e=>{if(e.target.id==='mlpAuto'){const cur=setGet('mailprops')||{};setPut('mailprops',{[me]:Object.assign({},cur[me],{auto:e.target.checked})});toast(e.target.checked?'New deals will get a label and filter in your Gmail':'Turned off')}};
+ md.querySelector('.mbox').onclick=async e=>{const b=e.target.closest('[data-pp]');if(!b)return;const k=b.dataset.pp;
+  if(k==='fix'){const tr=b.closest('tr');const t=getTx(tr.dataset.tx);let r;if(await busy(b,async()=>{r=await mlFix(t,tr.querySelector('.mlpn').value,tr.querySelector('.mlpq').value,filters)})){await mlReloadLabels();draw();toast('Done'+(r&&r.n?': labeled '+r.n+' email'+(r.n===1?'':'s')+' already in Gmail':''))}return}
+  if(k==='all'){const trs=[...md.querySelectorAll('tr[data-tx]')].filter(tr=>tr.querySelector('[data-pp="fix"]'));if(!trs.length){toast('Everything is already set');return}let done=0;b.disabled=true;
+   for(const tr of trs){b.textContent=(done+1)+' of '+trs.length+'…';try{await mlFix(getTx(tr.dataset.tx),tr.querySelector('.mlpn').value,tr.querySelector('.mlpq').value,filters);done++}catch(er){toast(String(tr.cells[0].textContent)+': '+(er.message||er));break}await mlReloadLabels()}
+   draw();toast('Set up '+done+' deal'+(done===1?'':'s'));return}
+  if(k==='ren'){const tr=b.closest('tr');if(await busy(b,()=>window.tcdMail.lbl({op:'rename',id:tr.dataset.lid,name:tr.querySelector('.mlpn').value.trim()}))){await mlReloadLabels();draw();toast('Renamed')}return}
+  if(k==='fdel'){const tr=b.closest('tr');const f=(filters||[]).find(x=>x.id===tr.dataset.fid);if(!f)return;if(await busy(b,()=>window.tcdMail.lbl({op:'fdel',id:f.id}))){filters=filters.filter(x=>x!==f);draw();
+    mlUndo(md,'Filter deleted',async()=>{try{const r=await window.tcdMail.lbl({op:'fadd',criteria:f.criteria,action:f.action});filters.push(r.filter||f);draw()}catch(er){toast(er.message||er)}})}return}
+ }}
+/* auto: open deals without a label get one (and a filter) in your Gmail, a few at a time */
+setInterval(async()=>{try{const me=mailMe();const mp=(setGet('mailprops')||{})[me];if(!mp||!mp.auto||!window.tcdMail||!window.tcdMail.viaServer()||S._mlAutoBusy)return;
+ S._mlAutoBusy=1;await mlReloadLabels();const todo=mlLblDeals().filter(t=>!t._mlAuto&&!mlLabelOf(t)).slice(0,3);if(!todo.length){S._mlAutoBusy=0;return}
+ let filters=null;try{filters=(await window.tcdMail.lbl({op:'filters'})).filters||[]}catch(e){}
+ for(const t of todo){t._mlAuto=1;try{await mlFix(t,mlSugg(t,null),mlQuery(t),filters);await mlReloadLabels()}catch(e){console.warn('auto label',e.message)}}S._mlAutoBusy=0}catch(e){S._mlAutoBusy=0}},10*60e3);
 /* ---- property label: the Gmail label a deal's emails get (yours if you already made one, e.g. "..Property Files/El Camino 51 Ave") ---- */
 const ML_SFX=new Set(['st','street','ave','avenue','rd','road','blvd','boulevard','dr','drive','ln','lane','ct','court','way','pl','place','cir','circle','ter','terrace','pkwy','parkway','hwy','loop','sq','trl']);
-function mailLblFmt(a){const T=String(a||'').split(',')[0].trim().split(/\s+/);if(T.length<2)return a;const num=T[0];let sx=-1;for(let i=1;i<T.length;i++){if(/^(#|unit|apt|ste|suite)/i.test(T[i]))break;if(ML_SFX.has(T[i].toLowerCase().replace(/\./g,'')))sx=i}
- return sx>1?T.slice(1,sx).join(' ')+' '+num+' '+T.slice(sx).join(' '):T.slice(1).join(' ')+' '+num}
+const ML_LEAD=new Set(['paseo','avenida','calle','camino','via','vía','corte','plaza','sendero','vereda','circulo','calzada']);
+const ML_ART=new Set(['de','del','la','las','los','el']);
+/* "123 Main Street" → "Main 123 St"; "123 Paseo Arboles" → "Arboles 123 Paseo"; "456 Avenida de las Flores" → "Flores 456 Avenida" */
+function mailLblFmt(a){const raw=String(a||'').split(',')[0].trim();const T=calStreet(raw).split(' ').filter(Boolean);if(T.length<2||!/^\d/.test(T[0]))return raw;const num=T[0];
+ const u=T.findIndex((w,i)=>i>1&&/^(#|unit|apt|ste|suite|bldg)/i.test(w));const body=u>0?T.slice(1,u):T.slice(1),unit=u>0?T.slice(u):[];const lw=w=>w.toLowerCase().replace(/\./g,'');
+ if(body.length>1&&ML_LEAD.has(lw(body[0]))){const lead=body.shift();while(body.length>1&&ML_ART.has(lw(body[0])))body.shift();return [].concat(body,[num,lead],unit).join(' ')}
+ let sx=-1;for(let i=1;i<body.length;i++)if(ML_SFX.has(lw(body[i])))sx=i;
+ const name=sx>0?body.slice(0,sx):body,tail=sx>0?body.slice(sx):[];return [].concat(name,[num],tail,unit).join(' ')}
 const mailMyLbl=t=>((t&&t.f&&t.f.gmail_labels)||{})[mailMe()]||'';
 function mailSetMyLbl(t,nm){t.f.gmail_labels=Object.assign({},t.f.gmail_labels,{[mailMe()]:nm});touch(t,1)}
 function mailPropLabel(t,fresh){if(!t)return '';const M=MV();if(!fresh&&mailMyLbl(t))return mailMyLbl(t);const a=String(t.f.address||'').split(',')[0].trim();const mm=/^(\d+[A-Za-z]?)\s+(.+)$/.exec(a);if(!mm)return '';
@@ -4051,7 +4122,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 document.addEventListener('click',async e=>{if(S.view!=='mail')return;const b=e.target.closest&&e.target.closest('[data-mail]');if(!b)return;const a=b.dataset.mail;const M=MV();e.preventDefault();
  if(a==='connect'){try{await window.tcdMail.connectRead();M.err='';mailWatch();mailLoad()}catch(er){toast('Gmail did not connect: '+(er.message||er))}return}
  if(a==='view'){M.view=b.dataset.v;M.sel='';mailLoad();return}
- if(a==='reload'){mailLoad(true);return}
+ if(a==='reload'){mailLoad(true);return}  if(a==='proplbl'){mailPropModal();return}
  if(a==='lbltog'){e.stopPropagation();mailLblTog(b.dataset.n);renderMail();return}
  if(a==='more'){M.allOpen=Object.assign({},M.allOpen,{[b.dataset.id]:1});const p=$('#mlPane');p.innerHTML=mailPaneHTML();mailPaneAfter();return}
  if(a==='light'){M.light=!M.light;const p=$('#mlPane');p.innerHTML=mailPaneHTML();mailPaneAfter();return}

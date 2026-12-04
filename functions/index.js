@@ -982,6 +982,28 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
       const j = await r.json().catch(() => ({})); if (!r.ok) { res.status(r.status).json({ error: (j.error || {}).message || 'Gmail ' + r.status }); return; }
       res.json({ sent: j }); return;
     }
+    if (b.lbl) {
+      // property labels: make / rename labels, and list / add / remove Gmail filters (filters need the gmail.settings.basic scope)
+      const o = b.lbl; const G = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+      const jr = async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j.error || {}).message || 'Gmail ' + r.status); e.status = r.status; throw e; } return j; };
+      const ftok = async () => { try { return await mailToken(login, ['https://www.googleapis.com/auth/gmail.settings.basic']); } catch (e) { const x = new Error('Gmail filters aren\'t turned on for TC Desk yet. In Google Admin, add the gmail.settings.basic scope to the TC Desk client (same place as calendar.events).'); x.status = 412; throw x; } };
+      const clearCache = async () => { const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; Object.keys(map).forEach(k => { if (k.startsWith(login + '|')) delete map[k]; }); await ref.set({ names: map }, { merge: false }).catch(() => {}); };
+      try {
+        if (o.op === 'create') { const id = await gmLabelId(tok, String(o.name || ''), login); res.json({ id }); return; }
+        if (o.op === 'rename') { const j = await jr(await fetch(G + 'labels/' + encodeURIComponent(String(o.id)), { method: 'PATCH', headers: H, body: JSON.stringify({ name: String(o.name || '').trim() }) })); await clearCache(); res.json({ label: j }); return; }
+        if (o.op === 'filters') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { headers: { Authorization: 'Bearer ' + ft } })); res.json({ filters: j.filter || [] }); return; }
+        if (o.op === 'fadd') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { method: 'POST', headers: { Authorization: 'Bearer ' + ft, 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: o.criteria || { query: String(o.query || '') }, action: o.action || { addLabelIds: [String(o.labelId)] } }) })); res.json({ filter: j }); return; }
+        if (o.op === 'fdel') { const ft = await ftok(); const r = await fetch(G + 'settings/filters/' + encodeURIComponent(String(o.id)), { method: 'DELETE', headers: { Authorization: 'Bearer ' + ft } }); if (!r.ok && r.status !== 404) await jr(r); res.json({ ok: true }); return; }
+        if (o.op === 'applyq') {
+          // label the emails already in the mailbox that the filter would have caught
+          const q = String(o.query || ''); if (!q || !o.labelId) throw new Error('Missing search');
+          let ids = [], pt = ''; for (let i = 0; i < 4; i++) { const j = await jr(await fetch(G + 'messages?maxResults=500&q=' + encodeURIComponent(q) + (pt ? '&pageToken=' + pt : ''), { headers: H })); ids = ids.concat((j.messages || []).map(m => m.id)); pt = j.nextPageToken; if (!pt) break; }
+          for (let i = 0; i < ids.length; i += 1000) await jr(await fetch(G + 'messages/batchModify', { method: 'POST', headers: H, body: JSON.stringify({ ids: ids.slice(i, i + 1000), addLabelIds: [String(o.labelId)] }) })).catch(e => { if (e.status !== 204) throw e; });
+          res.json({ n: ids.length }); return;
+        }
+        res.status(400).json({ error: 'Unknown label action' }); return;
+      } catch (e) { res.status(e.status && e.status < 600 ? e.status : 500).json({ error: String(e.message || e).slice(0, 300) }); return; }
+    }
     const paths = (Array.isArray(b.paths) ? b.paths : []).slice(0, 25).map(String);
     if (!paths.length || !paths.every(p => MAIL_OK.test(p))) { res.status(400).json({ error: 'Not allowed' }); return; }
     const out = await Promise.all(paths.map(async p => {
