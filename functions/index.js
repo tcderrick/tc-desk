@@ -114,7 +114,7 @@ async function sendOne(m, byEmail, cfg) {
   }
   const mime = buildMime({ from, to: m.to || '', cc, bcc: m.bcc || '', subject: m.subject || '', html: m.html || '', text: m.text || '', files: m.files || [], replyTo: m.replyTo || '' });
   const r = await gmail(box, 'https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media', { method: 'POST', body: mime, headers: { 'Content-Type': 'message/rfc822' } });
-  return { id: r.id, from, cc };
+  return { id: r.id, thread: r.threadId || '', box, from, cc };
 }
 
 /* ---------- scheduled and queued email ---------- */
@@ -140,6 +140,7 @@ async function sendDoc(ref, cfg) {
     const r = await sendOne({ from: o.from, to: o.to, cc: o.cc, bcc: o.bcc, subject: o.subject, html: o.html, text: o.text, files }, String(o.by || '').toLowerCase(), cfg || await setting('sending'));
     o.st = 'sent'; o.sentAt = Date.now(); o.sentFrom = r.from; o.cc = r.cc; o.srv = true; delete o.err;
     await ref.set(enc(clean(o)));
+    if (o.txId && r.thread) await sentTidy(r.box, r.id, r.thread, o.txId);
     for (let i = 0; i < (o.att || []).length; i++) for (let c = 0; c < (o.att[i].n || 0); c++) await db.doc(`outatt/${o.id}_${i}_${c}`).delete().catch(() => {});
     return true;
   } catch (e) { o.st = 'failed'; o.err = e.message || 'Could not send'; await ref.set(enc(clean(o))); return false; }
@@ -986,6 +987,7 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
       let r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) });
       if (!r.ok && body.threadId && (r.status === 400 || r.status === 404)) { delete body.threadId; r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) }); }
       const j = await r.json().catch(() => ({})); if (!r.ok) { res.status(r.status).json({ error: (j.error || {}).message || 'Gmail ' + r.status }); return; }
+      if (b.send.tx && b.send.tidy !== false && j.threadId) await sentTidy(login, j.id, j.threadId, String(b.send.tx));
       res.json({ sent: j }); return;
     }
     if (b.lbl) {
@@ -1047,6 +1049,21 @@ exports.calSync = onDocumentCreated({ document: 'calsync/{id}', memory: '256MiB'
   } catch (e) { console.warn('calSync', e.message); await ref.set({ err: String(e.message || e).slice(0, 300) }, { merge: true }).catch(() => {}); }
 });
 // Every 5 minutes: new replies in auto-filed threads go onto their deal.
+/* An email TC Desk sent about a deal: give the conversation the deal's Gmail label and take the sent copy out of the inbox
+   (it lands there when you're on the CC). Done right away, then once more on the next run in case the copy arrived late. */
+async function sentTidy(login, msgId, thread, txId, again) {
+  login = String(login || '').toLowerCase(); if (!login || !thread) return;
+  try { await mailLabel(login, thread, txId); } catch (e) { console.warn('sent label', e.message); }
+  try {
+    const tok = await mailToken(login, [GM_MOD]);
+    await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ removeLabelIds: ['INBOX'] }) });
+  } catch (e) { console.warn('sent archive', e.message); }
+  if (!again) await db.collection('mailpost').add({ login, msg: msgId || '', thread, tx: txId, at: Date.now() }).catch(() => {});
+}
+async function postSweep() {
+  const sn = await db.collection('mailpost').where('at', '<=', Date.now() - 30e3).limit(30).get();
+  for (const d of sn.docs) { const r = d.data(); try { await sentTidy(r.login, r.msg, r.thread, r.tx, true); } catch (e) {} await d.ref.delete().catch(() => {}); }
+}
 async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
   if (st.at && Date.now() - st.at < 10 * 60e3) return; await ref.set({ at: Date.now() }, { merge: true });
@@ -1094,6 +1111,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await mailRuleSweep(); } catch (e) { console.error('mail rules', e.message); }
   try { await snoozeSweep(); } catch (e) { console.error('snooze', e.message); }
   try { await schedSweep(); } catch (e) { console.error('sched', e.message); }
+  try { await postSweep(); } catch (e) { console.error('post', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }

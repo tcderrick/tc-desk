@@ -373,7 +373,7 @@ window.tcdMail = {
       const files = []; for (const f of (m.files || [])) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); files.push({ name: f.name, type: f.type, data: btoa(s) }); }
       const mime = buildMime(Object.assign({}, m, { files })); if (mime.length < 24000000) {
         const raw = btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        try { return (await srvMailCall({ send: { raw, threadId: m.threadId || '' } })).sent; } catch (e) { if (!e.srv || srvMailOk()) throw e; }
+        try { return (await srvMailCall({ send: { raw, threadId: m.threadId || '', tx: m.tx || '', tidy: m.tidy !== false } })).sent; } catch (e) { if (!e.srv || srvMailOk()) throw e; }
       }
     }
     await gmailToken(false); // ask for Gmail permission first, while the click still counts
