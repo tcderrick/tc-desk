@@ -3,6 +3,7 @@
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onMessagePublished } = require('firebase-functions/v2/pubsub');
+const { onRequest } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const admin = require('firebase-admin');
 
@@ -939,6 +940,35 @@ async function snoozeSweep() {
     } catch (e) { console.warn('snooze', e.message); }
   }
 }
+
+/* Email tab: read (and send from) the signed-in teammate's own Gmail through the server, so it works on every device
+   without a Google sign-in in the browser that runs out every hour. Only your own mailbox, only these read paths. */
+const MAIL_OK = /^(labels(\/[\w-]+)?|threads\?[^#\s]*|threads\/[\w]+(\?[^#\s]*)?|messages\/[\w]+\/attachments\/[\w-]+)$/;
+exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
+  try {
+    if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+    const m = /^Bearer (.+)$/.exec(req.get('Authorization') || ''); if (!m) { res.status(401).json({ error: 'Not signed in' }); return; }
+    let who; try { who = await admin.auth().verifyIdToken(m[1]); } catch (e) { res.status(401).json({ error: 'Sign-in expired' }); return; }
+    const login = String(who.email || '').toLowerCase();
+    if (!login || !(await isTeam(login))) { res.status(403).json({ error: 'Not a team mailbox' }); return; }
+    const tok = await mailToken(login, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+    const b = req.body || {};
+    if (b.send) {
+      const body = { raw: String(b.send.raw || '') }; if (b.send.threadId) body.threadId = String(b.send.threadId);
+      let r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) });
+      if (!r.ok && body.threadId && (r.status === 400 || r.status === 404)) { delete body.threadId; r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) }); }
+      const j = await r.json().catch(() => ({})); if (!r.ok) { res.status(r.status).json({ error: (j.error || {}).message || 'Gmail ' + r.status }); return; }
+      res.json({ sent: j }); return;
+    }
+    const paths = (Array.isArray(b.paths) ? b.paths : []).slice(0, 25).map(String);
+    if (!paths.length || !paths.every(p => MAIL_OK.test(p))) { res.status(400).json({ error: 'Not allowed' }); return; }
+    const out = await Promise.all(paths.map(async p => {
+      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/' + p, { headers: H }); const j = await r.json().catch(() => ({}));
+      return r.ok ? { ok: true, data: j } : { ok: false, status: r.status, error: (j.error || {}).message || ('Gmail ' + r.status) };
+    }));
+    res.json({ out });
+  } catch (e) { console.warn('mailApi', e.message); res.status(500).json({ error: String(e.message || e).slice(0, 200) }); }
+});
 // Every 5 minutes: new replies in auto-filed threads go onto their deal.
 async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
