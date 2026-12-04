@@ -905,7 +905,11 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
       // a reply being written in TC Desk is kept as a Gmail draft in the same conversation
       const dref = db.doc('maildraft/' + (login + '_' + r.thread).replace(/[^\w.@+-]/g, '_')); const cur = (await dref.get()).data() || {};
       const D = 'https://gmail.googleapis.com/gmail/v1/users/me/drafts';
-      if (r.act === 'draftdel') { if (cur.draftId) await fetch(D + '/' + cur.draftId, { method: 'DELETE', headers: H }).catch(() => {}); await dref.delete().catch(() => {}); await ref.delete(); return; }
+      if (r.act === 'draftdel') {
+        let id = cur.draftId || '';
+        // a draft written in Gmail itself: find it by its message
+        if (!id && r.msg) { try { const L = await (await fetch(D + '?maxResults=100&q=' + encodeURIComponent('in:drafts'), { headers: H })).json(); const hit = (L.drafts || []).find(x => x.message && x.message.id === r.msg); if (hit) id = hit.id; } catch (e) {} }
+        if (id) await fetch(D + '/' + id, { method: 'DELETE', headers: H }).catch(() => {}); await dref.delete().catch(() => {}); await ref.delete(); return; }
       const body = { message: { raw: String(r.raw || ''), threadId: r.thread } }; let res = null; let id = cur.draftId || '';
       if (id) { res = await fetch(D + '/' + id, { method: 'PUT', headers: H, body: JSON.stringify(Object.assign({ id }, body)) }); if (res.status === 404) id = ''; }
       if (!id) res = await fetch(D, { method: 'POST', headers: H, body: JSON.stringify(body) });
