@@ -991,6 +991,33 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
     res.json({ out });
   } catch (e) { console.warn('mailApi', e.message); res.status(500).json({ error: String(e.message || e).slice(0, 200) }); }
 });
+
+/* Calendar invites (Critical dates → 📅 Calendar invites → Send invites): put the deal's contingency and closing dates on the
+   teammate's own Google Calendar and invite the people they picked. Later changes move or remove the same events. */
+const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+exports.calSync = onDocumentCreated({ document: 'calsync/{id}', memory: '256MiB', timeoutSeconds: 120 }, async (event) => {
+  const snap = event.data; if (!snap) return; const ref = snap.ref; const r = dec(snap.data());
+  const login = String(r.login || '').toLowerCase();
+  try {
+    if (!login || !r.tx || !(await isTeam(login))) throw new Error('Not a team account');
+    let tok; try { tok = await mailToken(login, [CAL_SCOPE]); } catch (e) { throw new Error('Google Calendar access isn\'t turned on for TC Desk yet (add the calendar.events scope in Google Admin). ' + e.message); }
+    const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }; const C = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+    const mref = db.doc('calmap/' + (login + '_' + r.tx).replace(/[^\w.@+-]/g, '_')); const ids = Object.assign({}, ((await mref.get()).data() || {}).ids || {});
+    const want = Array.isArray(r.events) ? r.events : []; const keep = new Set(); const att = (Array.isArray(r.att) ? r.att : []).map(String).filter(x => /@/.test(x)).map(email => ({ email }));
+    for (const e of want) {
+      keep.add(e.key);
+      const body = { summary: e.title, description: e.desc, location: e.loc, start: { date: e.d }, end: { date: e.end }, attendees: att, transparency: 'transparent', guestsCanModify: false, reminders: { useDefault: true } };
+      let res = null;
+      if (ids[e.key]) { res = await fetch(`${C}/${ids[e.key]}?sendUpdates=all`, { method: 'PATCH', headers: H, body: JSON.stringify(body) }); if (res.status === 404 || res.status === 410) delete ids[e.key]; else { const j0 = await res.clone().json().catch(() => ({})); if (j0.status === 'cancelled') delete ids[e.key]; } }
+      if (!ids[e.key]) res = await fetch(`${C}?sendUpdates=all`, { method: 'POST', headers: H, body: JSON.stringify(body) });
+      if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (x) {} throw new Error(m || 'Calendar ' + res.status); }
+      const j = await res.json(); ids[e.key] = j.id;
+    }
+    for (const k of Object.keys(ids)) if (!keep.has(k)) { await fetch(`${C}/${ids[k]}?sendUpdates=all`, { method: 'DELETE', headers: H }).catch(() => {}); delete ids[k]; }
+    await mref.set({ login, tx: r.tx, ids, at: Date.now() });
+    await ref.set({ done: Date.now(), n: want.length }, { merge: true });
+  } catch (e) { console.warn('calSync', e.message); await ref.set({ err: String(e.message || e).slice(0, 300) }, { merge: true }).catch(() => {}); }
+});
 // Every 5 minutes: new replies in auto-filed threads go onto their deal.
 async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
