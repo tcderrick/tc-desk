@@ -3824,16 +3824,18 @@ const cdSortDate=()=>{try{return localStorage.getItem('tcd_cdsort')==='date'}cat
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-cdsort]');if(!b)return;e.preventDefault();try{localStorage.setItem('tcd_cdsort',b.dataset.cdsort)}catch(er){}renderTab()},true);
 /* What goes on the calendar is a team setting (Contingencies + close of escrow by default, or every date). Dates on the same day become one invite. */
 const calCfg=()=>Object.assign({mode:'cont',combine:true},setGet('calcfg')||{});
-function calEvents(tx,cfg){const f=tx.f;const addr=f.address||'';const tl=joinL(cliLasts(tx,'seller'))+' to '+joinL(cliLasts(tx,'buyer'));const L=[];
+const calAnd=a=>a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' & '+a[a.length-1];
+const calCR=a=>a.length?calAnd(a.map(l=>String(l).replace(/\s*contingency(\s+removal)?$/i,'').trim()))+' CR':'';
+function calEvents(tx,cfg){const f=tx.f;const addr=String(f.address||'').split(',')[0].trim();const tl=joinL(cliLasts(tx,'seller'))+' to '+joinL(cliLasts(tx,'buyer'));const L=[];
  const add=(d,kind,label)=>{if(d)L.push({d,kind,label})};
  if(kindOf(tx)==='listing'){add(f.live_date,'other','Live');add(f.expiration,'other','Listing expires')}
  else{(tx.cont||[]).forEach(c=>{if(c.waived||c.removed||c.na)return;const d=cdate(tx,c);if(!d)return;if(c.k==='coe')add(d,'coe','Close of escrow');else if(isContg(c))add(d,'cont',c.label);else if(cfg.mode==='all')add(d,'other',c.label)});
   if(cfg.mode==='all'){if(f.acceptance)add(f.acceptance,'other','Acceptance');(tx.checklist||[]).filter(i=>i.ms&&!i.done).forEach(i=>add(itemDue(tx,i),'other',i.text))}}
  L.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);const ev=[];
  if(cfg.combine){const by={};L.forEach(x=>{(by[x.d]=by[x.d]||[]).push(x)});Object.keys(by).sort().forEach(d=>{const X=by[d];const co=X.filter(x=>x.kind==='cont'),coe=X.find(x=>x.kind==='coe'),ot=X.filter(x=>x.kind==='other');
-   const parts=[];if(coe)parts.push('Close of escrow');if(co.length)parts.push(co.length===1?co[0].label:'Contingencies: '+co.map(x=>x.label.replace(/\s*contingency$/i,'')).join(', '));ot.forEach(x=>parts.push(x.label));
-   ev.push({d,key:coe?'coe':'c-'+slug(co.concat(ot).map(x=>x.label).sort()[0]||d),title:parts.join(' · ')+' | '+addr,desc:[tl,f.esc_number?'Escrow # '+f.esc_number:'',X.map(x=>'• '+x.label).join('\n')].filter(Boolean).join('\n'),items:X})})}
- else L.forEach(x=>ev.push({d:x.d,key:x.kind==='coe'?'coe':'c-'+slug(x.label),title:x.label+' | '+addr,desc:[tl,f.esc_number?'Escrow # '+f.esc_number:''].filter(Boolean).join('\n'),items:[x]}));
+   const parts=[];if(coe)parts.push('Closing');if(co.length)parts.push(calCR(co.map(x=>x.label)));ot.forEach(x=>parts.push(x.label));
+   ev.push({d,key:coe?'coe':'c-'+slug(co.concat(ot).map(x=>x.label).sort()[0]||d),title:(addr?addr+' | ':'')+calAnd(parts),desc:[tl,f.esc_number?'Escrow # '+f.esc_number:'',X.map(x=>'• '+x.label).join('\n')].filter(Boolean).join('\n'),items:X})})}
+ else L.forEach(x=>ev.push({d:x.d,key:x.kind==='coe'?'coe':'c-'+slug(x.label),title:(addr?addr+' | ':'')+(x.kind==='coe'?'Closing':x.kind==='cont'?calCR([x.label]):x.label),desc:[tl,f.esc_number?'Escrow # '+f.esc_number:''].filter(Boolean).join('\n'),items:[x]}));
  return ev}
 function calIcs(tx,ev){const f=tx.f;const esc2=s=>String(s||'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');const loc=[f.address,f.city].filter(Boolean).join(', ');const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//TC Desk//EN\r\nCALSCALE:GREGORIAN\r\n`+ev.map(x=>{const s=x.d.replace(/-/g,''),e=iso(addD(pd(x.d),1)).replace(/-/g,'');return `BEGIN:VEVENT\r\nUID:${tx.id}-${s}-${slug(x.title).slice(0,40)}@tcdesk\r\nDTSTAMP:${stamp}\r\nDTSTART;VALUE=DATE:${s}\r\nDTEND;VALUE=DATE:${e}\r\nSUMMARY:${esc2(x.title)}\r\nLOCATION:${esc2(loc)}\r\nDESCRIPTION:${esc2(x.desc)}\r\nEND:VEVENT`}).join('\r\n')+`\r\nEND:VCALENDAR\r\n`}
