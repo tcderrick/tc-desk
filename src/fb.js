@@ -292,13 +292,14 @@ async function gmailToken(force) {
 }
 /* The Email tab reads (and sends) through TC Desk's server with your own mailbox, so it works on every device and
    never needs a Google sign-in that runs out after an hour. Falls back to the browser sign-in if the server can't. */
-let srvMail = (() => { try { return sessionStorage.getItem('tcdSrvMail') !== '0'; } catch (e) { return true; } })();
-const srvMailOk = () => srvMail && !window.TCD_WS && !!auth.currentUser && !auth.currentUser.isAnonymous && location.protocol === 'https:';
+let srvMail = true, srvOffAt = 0; try { sessionStorage.removeItem('tcdSrvMail'); } catch (e) {}
+const srvMailOk = () => (srvMail || Date.now() - srvOffAt > 120000) && !window.TCD_WS && !!auth.currentUser && !auth.currentUser.isAnonymous && location.protocol === 'https:';
 async function srvMailCall(body) {
   const u = auth.currentUser; const t = await u.getIdToken();
   const r = await fetch('/api/mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 403 || r.status === 404 || r.status === 405) { srvMail = false; try { sessionStorage.setItem('tcdSrvMail', '0'); } catch (e) {} }
+  // only when the server itself says it can't serve this person (not on the team, or the mail route is missing); tried again after 2 minutes
+  if ((r.status === 403 && /not a team/i.test(j.error || '')) || ((r.status === 404 || r.status === 405) && !j.error)) { srvMail = false; srvOffAt = Date.now(); } else if (r.ok) srvMail = true;
   if (!r.ok) { const e = new Error(j.error || ('Server ' + r.status)); e.status = r.status; e.srv = true; throw e; }
   return j;
 }
