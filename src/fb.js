@@ -290,6 +290,18 @@ async function gmailToken(force) {
   try { sessionStorage.setItem('tcdG', JSON.stringify({ t: gTok, exp: gExp, r: gRead })) } catch (e) {}
   return gTok;
 }
+/* The Email tab reads (and sends) through TC Desk's server with your own mailbox, so it works on every device and
+   never needs a Google sign-in that runs out after an hour. Falls back to the browser sign-in if the server can't. */
+let srvMail = (() => { try { return sessionStorage.getItem('tcdSrvMail') !== '0'; } catch (e) { return true; } })();
+const srvMailOk = () => srvMail && !window.TCD_WS && !!auth.currentUser && !auth.currentUser.isAnonymous && location.protocol === 'https:';
+async function srvMailCall(body) {
+  const u = auth.currentUser; const t = await u.getIdToken();
+  const r = await fetch('/api/mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403 || r.status === 404 || r.status === 405) { srvMail = false; try { sessionStorage.setItem('tcdSrvMail', '0'); } catch (e) {} }
+  if (!r.ok) { const e = new Error(j.error || ('Server ' + r.status)); e.status = r.status; e.srv = true; throw e; }
+  return j;
+}
 const utf8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s) };
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
 const hdr = s => /[^\x20-\x7e]/.test(s) ? '=?UTF-8?B?' + utf8b64(s) + '?=' : s;
@@ -339,13 +351,26 @@ window.tcdMail = {
   connect: () => useSrv ? Promise.resolve('') : gmailToken(true),
   // Reading mail (for each deal's file email). Only asked of the person whose mailbox receives it.
   wantRead() { wantRead = true },
-  readReady: () => !!(gTok && gRead && Date.now() < gExp - 60000),
+  readReady: () => srvMailOk() || !!(gTok && gRead && Date.now() < gExp - 60000),
+  viaServer: () => srvMailOk(),
   connectRead() { wantRead = true; return gmailToken(true) },
-  async gget(path) { if (!(gTok && gRead && Date.now() < gExp - 60000)) { const e = new Error('Mailbox not connected'); e.code = 'reauth'; throw e } return gfetch('https://gmail.googleapis.com/gmail/v1/users/me/' + path) },
+  async gget(path) {
+    if (srvMailOk()) {
+      try { const j = await srvMailCall({ paths: [path] }); const o = (j.out || [])[0] || {}; if (!o.ok) { const e = new Error(o.error || 'Gmail error'); e.code = 'gmail'; e.status = o.status; throw e } return o.data; }
+      catch (e) { if (e.code === 'gmail' || !(gTok && gRead && Date.now() < gExp - 60000)) { if (e.srv && !srvMailOk()) e.code = 'reauth'; throw e } }
+    }
+    if (!(gTok && gRead && Date.now() < gExp - 60000)) { const e = new Error('Mailbox not connected'); e.code = 'reauth'; throw e } return gfetch('https://gmail.googleapis.com/gmail/v1/users/me/' + path) },
   // the finished email as Gmail's "raw" text (for saving a draft through the server)
   rawOf(m) { const mime = buildMime(Object.assign({}, m, { files: [] })); return btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   async sendAs() { const d = await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs'); return (d.sendAs || []).filter(x => x.verificationStatus !== 'pending').map(x => ({ email: x.sendAsEmail, name: x.displayName || '', primary: !!x.isPrimary, def: !!x.isDefault })) },
   async send(m) {
+    if (m.viaServer && srvMailOk()) {
+      const files = []; for (const f of (m.files || [])) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); files.push({ name: f.name, type: f.type, data: btoa(s) }); }
+      const mime = buildMime(Object.assign({}, m, { files })); if (mime.length < 24000000) {
+        const raw = btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        try { return (await srvMailCall({ send: { raw, threadId: m.threadId || '' } })).sent; } catch (e) { if (!e.srv || srvMailOk()) throw e; }
+      }
+    }
     await gmailToken(false); // ask for Gmail permission first, while the click still counts
     const files = [];
     for (const f of (m.files || [])) {
