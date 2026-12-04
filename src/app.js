@@ -3800,8 +3800,11 @@ function mailRecentAdd(id){const L=[id].concat(mailRecent().filter(x=>x!==id)).s
 function mailMenuClose(){document.querySelectorAll('.mlmenu').forEach(x=>x.remove())}
 function mailMenu(btn,html){mailMenuClose();const r=btn.getBoundingClientRect();const d=document.createElement('div');d.className='mlmenu';d.innerHTML=html;document.body.appendChild(d);
  const w=d.offsetWidth;d.style.top=Math.min(innerHeight-d.offsetHeight-8,r.bottom+4)+'px';d.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left))+'px';const q=d.querySelector('input[type=search]');if(q)setTimeout(()=>q.focus(),20);return d}
-document.addEventListener('mousedown',e=>{if(!document.querySelector('.mlmenu'))return;if(e.target.closest&&(e.target.closest('.mlmenu')||e.target.closest('[data-mail="lblmenu"],[data-mail="movemenu"],[data-mail="moremenu"],[data-mail="snoozemenu"],[data-mail="dlblmenu"]')))return;mailMenuClose()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('.mlmenu'))mailMenuClose()});
+document.addEventListener('pointerdown',e=>{if(!document.querySelector('.mlmenu'))return;if(e.target.closest&&(e.target.closest('.mlmenu')||e.target.closest('[data-mail="lblmenu"],[data-mail="movemenu"],[data-mail="moremenu"],[data-mail="snoozemenu"],[data-mail="dlblmenu"]')))return;mailMenuClose()});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('.mlmenu')){e.preventDefault();e.stopPropagation();mailMenuClose()}},true);
+// clicks on the email itself land inside its frame, which the page never hears about: the window losing focus closes the menu instead
+window.addEventListener('blur',()=>{setTimeout(()=>{const a=document.activeElement;if(document.querySelector('.mlmenu')&&a&&a.tagName==='IFRAME')mailMenuClose()},0)});
+document.addEventListener('scroll',e=>{if(document.querySelector('.mlmenu')&&!(e.target.closest&&e.target.closest('.mlmenu')))mailMenuClose()},true);
 function mailLblList(filter,mark){const M=MV();const w=String(filter||'').toLowerCase().trim();const rec=mailRecent();
  let L=(M.labels||[]).filter(l=>!w||l.name.toLowerCase().includes(w));if(!w&&!mark){const R=rec.map(id=>L.find(l=>l.id===id)).filter(Boolean);L=R.concat(L.filter(l=>!rec.includes(l.id)))}
  return L.slice(0,80)}
