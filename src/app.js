@@ -3717,6 +3717,33 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fmunread]');if(b){e.preventDefault();e.stopPropagation();const rec=(S.fmail||[]).find(x=>x.id===b.dataset.fmunread);if(!rec)return;const TL=typeof fmThreadOf==='function'?fmThreadOf(rec):[rec];const me0=fmMe();
   TL.forEach(x=>{if(x.seen&&x.seen[me0]){x.seen=Object.assign({},x.seen);delete x.seen[me0];db.collection('fmail').doc(x.id).set(x).catch(dbErr)}});S._fmKeepUnr=Object.assign({},S._fmKeepUnr,{[fmTk(rec)]:1});renderTab();try{refreshFmTab()}catch(er){}try{refreshNav()}catch(er){}toast('Marked unread');return}
  const s2=e.target.closest&&e.target.closest('[data-act="fm-sel"]');if(s2&&S._fmKeepUnr){const r=(S.fmail||[]).find(x=>x.id===s2.dataset.id);if(r)delete S._fmKeepUnr[fmTk(r)]}},true);
+/* ---- address suggestions in To / Cc / Bcc: people you email most (from your Gmail Sent), your TC Desk contacts, everyone on your deals, and anyone in emails you've opened ---- */
+const AB={sent:null,busy:0};
+async function abLoadSent(){if(AB.sent||AB.busy||!window.tcdMail||!window.tcdMail.readReady())return;try{const c=JSON.parse(localStorage.getItem('tcd_absent')||'null');if(c&&Date.now()-c.at<864e5){AB.sent=c.m;return}}catch(e){}
+ AB.busy=1;const m={};try{const r=await mgGet('threads?maxResults=60&labelIds=SENT');const ids=(r.threads||[]).map(t=>t.id);
+  await mailPool(ids,async id=>{const t=await mgGet('threads/'+id+'?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=From');(t.messages||[]).forEach(x=>{if(!(x.labelIds||[]).includes('SENT'))return;const H=(x.payload&&x.payload.headers)||[];H.filter(h=>/^(to|cc)$/i.test(h.name)).forEach(h=>splitAddrs(h.value).forEach(a=>{const e=addrOf(a).toLowerCase();if(!e)return;const o=m[e]||(m[e]={n:'',c:0,t:0});o.c++;o.t=Math.max(o.t,+x.internalDate||0);const nm=String(a).replace(/<[^>]*>/,'').replace(/"/g,'').trim();if(nm&&!nm.includes('@'))o.n=nm}))})},2);
+  AB.sent=m;try{localStorage.setItem('tcd_absent',JSON.stringify({at:Date.now(),m}))}catch(e){}}catch(e){}finally{AB.busy=0}}
+function abList(){const map=new Map();const me=mailMe();const put=(n,e,w,src)=>{e=String(e||'').trim().toLowerCase();if(!e||!e.includes('@')||e===me)return;const o=map.get(e)||{e,n:'',w:0,src:''};if(n&&!o.n)o.n=String(n).trim();o.w+=w;if(src&&!o.src)o.src=src;map.set(e,o)};
+ Object.entries(AB.sent||{}).forEach(([e,o])=>put(o.n,e,10+o.c*6+(o.t>Date.now()-30*864e5?15:0),'you email them'));
+ (S.contacts||[]).forEach(c=>String(c.email||'').split(/[,;]/).forEach(e=>put(c.name,e,4,c.company||c.role||'contact')));
+ (S.tx||[]).filter(t=>typeof isOpen!=='function'||isOpen(t)).forEach(t=>{try{emPeople(t).forEach(x=>put(x.n,x.em,3,x.r||''))}catch(e){}});
+ Object.values((MV().th)||{}).forEach(th=>th.msgs.forEach(m=>[m.from,m.to,m.cc].forEach(h=>splitAddrs(h).forEach(a=>put(String(a).replace(/<[^>]*>/,'').replace(/"/g,'').trim().includes('@')?'':String(a).replace(/<[^>]*>/,'').replace(/"/g,'').trim(),addrOf(a),1,'')))));
+ return [...map.values()]}
+function abMatch(q,have){q=q.trim().toLowerCase();if(!q)return [];const hv=new Set(have.map(a=>addrOf(a).toLowerCase()));return abList().filter(o=>!hv.has(o.e)).map(o=>{const n=o.n.toLowerCase();let sc=0;if(o.e.startsWith(q))sc=3;else if(n.startsWith(q)||n.split(/\s+/).some(w=>w.startsWith(q)))sc=3;else if(o.e.includes(q)||n.includes(q))sc=1;return sc?{o,sc:sc*100+o.w}:null}).filter(Boolean).sort((a,b)=>b.sc-a.sc).slice(0,8).map(x=>x.o)}
+function abClose(){document.querySelectorAll('.abdrop').forEach(x=>x.remove())}
+function abShow(f){abLoadSent();const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const q=v.slice(k+1);const L=abMatch(q,splitAddrs(v.slice(0,k+1)));abClose();if(!L.length)return;
+ const r=f.getBoundingClientRect();const d=document.createElement('div');d.className='abdrop';d._f=f;d._i=0;d.innerHTML=L.map((o,i)=>`<button type="button" class="abi ${i?'':'on'}" data-e="${esc(o.e)}" data-n="${esc(o.n)}"><b>${esc(o.n||o.e)}</b>${o.n?`<span>${esc(o.e)}</span>`:''}${o.src?`<em>${esc(o.src)}</em>`:''}</button>`).join('');
+ document.body.appendChild(d);d.style.left=Math.max(8,r.left)+'px';d.style.width=Math.min(520,Math.max(300,r.width))+'px';const below=innerHeight-r.bottom;d.style.top=(below>d.offsetHeight+10?r.bottom+2:Math.max(8,r.top-d.offsetHeight-2))+'px';
+ d.onmousedown=e=>{e.preventDefault();const b=e.target.closest('.abi');if(b)abPick(f,b)}}
+function abPick(f,b){const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const pre=splitAddrs(v.slice(0,k+1));const n=b.dataset.n;const a=n?(/[,;:<>@()\[\]".\\]/.test(n)?'"'+n.replace(/"/g,'')+'"':n)+' <'+b.dataset.e+'>':b.dataset.e;
+ f.value=pre.concat([a]).join(', ')+', ';abClose();agrow(f);f.dispatchEvent(new Event('input',{bubbles:true}));f.focus()}
+const AB_SEL='#mcTo,#mcCc,#mcBcc,#frTo,#frCc,#frBcc';
+document.addEventListener('input',e=>{const f=e.target;if(!f||!f.matches||!f.matches(AB_SEL))return;abShow(f)});
+document.addEventListener('focusin',e=>{const f=e.target;if(f&&f.matches&&f.matches(AB_SEL))abLoadSent()});
+document.addEventListener('focusout',e=>{if(e.target&&e.target.matches&&e.target.matches(AB_SEL))setTimeout(abClose,150)});
+document.addEventListener('keydown',e=>{const d=document.querySelector('.abdrop');if(!d||e.target!==d._f)return;const I=[...d.querySelectorAll('.abi')];
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();d._i=(d._i+(e.key==='ArrowDown'?1:-1)+I.length)%I.length;I.forEach((b,i)=>b.classList.toggle('on',i===d._i))}
+ else if(e.key==='Enter'||e.key==='Tab'){if(e.metaKey||e.ctrlKey)return;e.preventDefault();e.stopPropagation();abPick(d._f,I[d._i])}else if(e.key==='Escape'){e.stopPropagation();abClose()}},true);
 /* ---- reply / reply all / forward right under the conversation, like Gmail; kept as a Gmail draft while you write ---- */
 function mailUndoSec(){const v=prefs().mailUndo;return v==null?10:+v}
 function mailReplyAddrs(th,all){const me=mailMe();const ftx=mailFiledTx(th);const fileA=ftx?String(fmAddr(ftx)||'').toLowerCase():'\u0000';const base=String(((typeof sendCfg==='function'&&sendCfg())||{}).fileBase||'').toLowerCase();
