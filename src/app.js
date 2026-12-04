@@ -4354,4 +4354,4 @@ document.addEventListener('change',e=>{const el=e.target;if(!el||!el.dataset||el
 
 /* A box that isn't meant to scroll got scrolled (e.g. "jump to this message" in chat pulls every box along): put it back,
    so the page never slides up under itself and hides the top bar. */
-document.addEventListener('scroll',e=>{const t=e.target;if(!t||t.nodeType!==1||t===document.documentElement||t===document.body)return;if(t.scrollTop<=0&&t.scrollLeft<=0)return;const cs=getComputedStyle(t);if(cs.overflowY==='hidden'||cs.overflowY==='clip'){t.scrollTop=0;t.scrollLeft=0}},true);
+document.addEventListener('scroll',e=>{const t=e.target;if(!t||t.nodeType!==1||t===document.documentElement||t===document.body)return;if(t.scrollTop<=0&&t.scrollLeft<=0)return;const cs=getComputedStyle(t);const fix=v=>v==='hidden'||v==='clip';if(fix(cs.overflowY)&&t.scrollTop>0)t.scrollTop=0;if(fix(cs.overflowX)&&t.scrollLeft>0)t.scrollLeft=0},true);
