@@ -926,6 +926,23 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
     await ref.delete();
   } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
 });
+// Schedule send (Email tab → Send ▾): at its time, send it from that teammate's own Gmail, in the same conversation.
+async function schedSweep() {
+  const sn = await db.collection('mailsched').where('at', '<=', Date.now()).limit(20).get();
+  for (const d of sn.docs) {
+    const r = dec(d.data()); const login = String(r.login || '').toLowerCase();
+    if (r.err && (r.tries || 0) >= 3) continue;
+    try {
+      if (!login || !(await isTeam(login))) { await d.ref.delete(); continue; }
+      const tok = await mailToken(login, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+      const body = { raw: String(r.raw || '') }; if (r.thread) body.threadId = String(r.thread);
+      let res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) });
+      if (!res.ok && body.threadId && (res.status === 400 || res.status === 404)) { delete body.threadId; res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: H, body: JSON.stringify(body) }); }
+      if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (e) {} await d.ref.set({ err: m || ('Gmail ' + res.status), tries: (r.tries || 0) + 1 }, { merge: true }); continue; }
+      await d.ref.delete();
+    } catch (e) { console.warn('sched', e.message); await d.ref.set({ err: String(e.message || e).slice(0, 200), tries: (r.tries || 0) + 1 }, { merge: true }).catch(() => {}); }
+  }
+}
 // Snoozed emails (Email tab → 💤): when their time comes, back into the inbox as unread.
 async function snoozeSweep() {
   const sn = await db.collection('mailsnooze').where('until', '<=', Date.now()).limit(40).get();
@@ -1017,6 +1034,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await chatDriveDaily(cfg); } catch (e) { console.error('chat drive daily', e.message); }
   try { await mailRuleSweep(); } catch (e) { console.error('mail rules', e.message); }
   try { await snoozeSweep(); } catch (e) { console.error('snooze', e.message); }
+  try { await schedSweep(); } catch (e) { console.error('sched', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }

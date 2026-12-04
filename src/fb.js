@@ -361,6 +361,9 @@ window.tcdMail = {
     }
     if (!(gTok && gRead && Date.now() < gExp - 60000)) { const e = new Error('Mailbox not connected'); e.code = 'reauth'; throw e } return gfetch('https://gmail.googleapis.com/gmail/v1/users/me/' + path) },
   // the finished email as Gmail's "raw" text (for saving a draft through the server)
+  // the whole email with its attachments, as Gmail's "raw" text (for Schedule send, sent later by the server)
+  async rawFull(m) { const files = []; for (const f of (m.files || [])) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); files.push({ name: f.name, type: f.type, data: btoa(s) }); }
+    const mime = buildMime(Object.assign({}, m, { files })); return btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   rawOf(m) { const mime = buildMime(Object.assign({}, m, { files: [] })); return btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   async sendAs() { const d = await gfetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs'); return (d.sendAs || []).filter(x => x.verificationStatus !== 'pending').map(x => ({ email: x.sendAsEmail, name: x.displayName || '', primary: !!x.isPrimary, def: !!x.isDefault })) },
   async send(m) {

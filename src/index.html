@@ -973,7 +973,26 @@ html.dark .abdrop{background:#1f2228;border-color:#3a3f48}
 .abi{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:7px 10px;border-radius:7px;cursor:pointer}
 .abi b{font-size:13px}.abi span{font-size:12px;opacity:.75}.abi em{font-size:11px;font-style:normal;opacity:.55;margin-left:auto}
 .abi.on,.abi:hover{background:rgba(46,144,250,.16)}
+.mlrtebar{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line)}
+.mlrtebar select{width:auto;padding:3px 6px;font-size:12px;border-radius:6px}
+.mlrtebar button{border:0;background:transparent;color:inherit;font:inherit;font-size:14px;min-width:28px;height:28px;border-radius:6px;cursor:pointer}
+.mlrtebar button:hover{background:rgba(127,127,127,.15)}
+.mlrtesep{width:1px;height:18px;background:var(--line);margin:0 4px}
+.mlrtecw{position:relative;display:inline-flex}
+.mlrteA{font-weight:700;border-bottom:3px solid #cc0000;padding:0 2px;line-height:1}
+.mlrtepal{display:none;position:absolute;top:30px;left:0;z-index:20;background:var(--card,#fff);border:1px solid var(--line);border-radius:8px;padding:6px;grid-template-columns:repeat(7,20px);gap:4px;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+html.dark .mlrtepal{background:#1f2228}
+.mlrtepal.on{display:grid}
+.mlrtepal button{min-width:20px;width:20px;height:20px;border-radius:4px;border:1px solid rgba(127,127,127,.4)}
+.mlrte{min-height:150px;padding:10px 2px;outline:none;line-height:1.5;overflow-wrap:anywhere}
+.mlrte:empty:before{content:attr(data-ph);color:#98a2b3;pointer-events:none}
+.mlrte ul,.mlrte ol{padding-left:24px;margin:4px 0}
+.mlsendg{display:inline-flex}
+.mlsendg .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.mlsendv{border-top-left-radius:0!important;border-bottom-left-radius:0!important;border-left:1px solid rgba(255,255,255,.35)!important;padding-left:8px!important;padding-right:8px!important}
+#mlPane.mldrop{outline:3px dashed #2e90fa;outline-offset:-6px;background:rgba(46,144,250,.06)}
 /*DARK*/
+
 
 
 
