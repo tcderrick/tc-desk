@@ -287,6 +287,21 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
       await call('/modify', { addLabelIds: D.act === 'keep' ? [] : ['INBOX'], removeLabelIds: ids });
     }
     await status({ archErr: '' });
+    // done by anyone = done for everyone: the same email in a teammate's own Gmail leaves their inbox too (and gets their label)
+    if (now && a.msgid && (D.act === 'archive' || D.act === 'trash')) {
+      const mid = String(a.msgid).trim().replace(/[<>]/g, '');
+      const people = new Set(ADMINS.map(x => String(x).toLowerCase())); (await db.collection('logins').get()).docs.forEach(d => people.add(String(d.id).toLowerCase()));
+      people.delete(String(box).toLowerCase());
+      for (const lg of people) {
+        try {
+          const t2 = await mailToken(lg, [GM_MOD]); const H2 = { Authorization: 'Bearer ' + t2, 'Content-Type': 'application/json' };
+          const j = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + mid), { headers: H2 })).json();
+          const th = ((j.messages || [])[0] || {}).threadId; if (!th) continue;
+          try { await mailLabel(lg, th, a.tx); } catch (e) {}
+          await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${th}/modify`, { method: 'POST', headers: H2, body: JSON.stringify({ removeLabelIds: D.read ? ['INBOX', 'UNREAD'] : ['INBOX'] }) });
+        } catch (e) { /* not a Google Workspace mailbox, or no access */ }
+      }
+    }
   } catch (e) { console.warn('fm done gmail', e.message); if (/not found|invalid label/i.test(e.message)) await db.doc('srv/gmlabel').set({ names: {} }, { merge: true }); await status({ archErr: 'Gmail could not update a done file email: ' + e.message }); }
 });
 /* Settings → Sending → "File email copies in the inbox": 'ours' (default) archives copies of emails the team sent,
