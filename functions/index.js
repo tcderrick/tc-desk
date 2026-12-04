@@ -987,7 +987,7 @@ async function snoozeSweep() {
 
 /* Email tab: read (and send from) the signed-in teammate's own Gmail through the server, so it works on every device
    without a Google sign-in in the browser that runs out every hour. Only your own mailbox, only these read paths. */
-const MAIL_OK = /^(labels(\/[\w-]+)?|threads\?[^#\s]*|threads\/[\w]+(\?[^#\s]*)?|messages\/[\w]+\/attachments\/[\w-]+)$/;
+const MAIL_OK = /^(labels(\/[\w-]+)?|threads\?[^#\s]*|threads\/[\w]+(\?[^#\s]*)?|messages\?[^#\s]*|messages\/[\w]+(\?[^#\s]*)?|messages\/[\w]+\/attachments\/[\w-]+)$/;
 exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
   try {
     if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
@@ -1071,6 +1071,7 @@ async function sentTidy(login, msgId, thread, txId, again) {
   try { await mailLabel(login, thread, txId); } catch (e) { console.warn('sent label', e.message); }
   try {
     const tok = await mailToken(login, [GM_MOD]);
+    try { const L = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: { Authorization: 'Bearer ' + tok } })).json(); const old = (L.labels || []).find(l => String(l.name).toLowerCase() === '..old'); if (old) await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [old.id] }) }); } catch (e) { console.warn('sent old', e.message); }
     await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ removeLabelIds: ['INBOX'] }) });
   } catch (e) { console.warn('sent archive', e.message); }
   if (!again) await db.collection('mailpost').add({ login, msg: msgId || '', thread, tx: txId, at: Date.now() }).catch(() => {});
