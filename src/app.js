@@ -3541,7 +3541,7 @@ async function mailLoad(force,more){const M=MV();if(!window.tcdMail.readReady())
  }catch(e){const m=e.message||String(e);M.err=e.code==='reauth'?'reauth':/quota|rate ?limit/i.test(m)?'Gmail asked TC Desk to slow down. It will try again in a minute, or click ↻.':m;if(/slow down/.test(M.err)){clearTimeout(M._retry);M._retry=setTimeout(()=>{if(S.view==='mail')mailLoad()},60e3)}}
  M.loading=0;if(S.view==='mail')renderMail();try{mailAutoFile()}catch(e){console.warn(e)}mailCounts(force);if(!more)mailFuCheck()}
 /* unread counts beside each label, like Gmail (bold when something is unread) */
-async function mailCounts(force){const M=MV();if(!window.tcdMail.readReady()||M._cntBusy)return;if(M._cnt&&Date.now()-M._cnt<(force?20e3:120e3))return;M._cnt=Date.now();M._cntBusy=1;
+async function mailCounts(force){const M=MV();if(!window.tcdMail.readReady()||M._cntBusy)return;if(!force&&document.hidden)return;if(M._cnt&&Date.now()-M._cnt<(force?30e3:300e3))return;M._cnt=Date.now();M._cntBusy=1;
  try{const ids=['INBOX'].concat((M.labels||[]).map(l=>l.id));const r=await mailPool(ids,id=>mgGet('labels/'+encodeURIComponent(id)),2);const lc={};r.forEach((x,i)=>{if(x)lc[ids[i]]=x.threadsUnread||0});M.lc=lc;mailSideRedraw()}catch(e){}finally{M._cntBusy=0}}
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}

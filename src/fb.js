@@ -302,6 +302,19 @@ async function srvMailCall(body) {
   if (!r.ok) { const e = new Error(j.error || ('Server ' + r.status)); e.status = r.status; e.srv = true; throw e; }
   return j;
 }
+// Reads that happen together (a page of emails, label counts) go to the server in one request of up to 25.
+let _bq = [], _bt = null;
+function srvBatchGet(path) {
+  return new Promise((res, rej) => {
+    _bq.push({ path, res, rej });
+    if (_bq.length >= 25) { clearTimeout(_bt); _bflush(); } else if (!_bt) _bt = setTimeout(_bflush, 30);
+  });
+}
+async function _bflush() {
+  _bt = null; const q = _bq.splice(0, 25); if (!q.length) return; if (_bq.length) _bt = setTimeout(_bflush, 0);
+  try { const j = await srvMailCall({ paths: q.map(x => x.path) }); q.forEach((x, i) => x.res((j.out || [])[i] || {})); }
+  catch (e) { q.forEach(x => x.rej(e)); }
+}
 const utf8b64 = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s) };
 const wrap76 = s => s.replace(/.{1,76}/g, m => m + '\r\n');
 const hdr = s => /[^\x20-\x7e]/.test(s) ? '=?UTF-8?B?' + utf8b64(s) + '?=' : s;
@@ -358,7 +371,7 @@ window.tcdMail = {
   connectRead() { wantRead = true; return gmailToken(true) },
   async gget(path) {
     if (srvMailOk()) {
-      try { const j = await srvMailCall({ paths: [path] }); const o = (j.out || [])[0] || {}; if (!o.ok) { const e = new Error(o.error || 'Gmail error'); e.code = 'gmail'; e.status = o.status; throw e } return o.data; }
+      try { const o = await srvBatchGet(path); if (!o.ok) { const e = new Error(o.error || 'Gmail error'); e.code = 'gmail'; e.status = o.status; throw e } return o.data; }
       catch (e) { if (e.code === 'gmail' || !(gTok && gRead && Date.now() < gExp - 60000)) { if (e.srv && !srvMailOk()) e.code = 'reauth'; throw e } }
     }
     if (!(gTok && gRead && Date.now() < gExp - 60000)) { const e = new Error('Mailbox not connected'); e.code = 'reauth'; throw e } return gfetch('https://gmail.googleapis.com/gmail/v1/users/me/' + path) },
