@@ -296,7 +296,11 @@ const hdr = s => /[^\x20-\x7e]/.test(s) ? '=?UTF-8?B?' + utf8b64(s) + '?=' : s;
 // split a list of addresses on commas, but not the comma inside a quoted name ("Morgan, Michelle" <m@x.com>)
 const splitList = v => { const out = []; let cur = '', q = false, a = false; for (const ch of String(v || '')) { if (ch === '"') q = !q; else if (ch === '<') a = true; else if (ch === '>') a = false; if ((ch === ',' || ch === ';' || ch === '\n') && !q && !a) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
 const addrHdr = list => splitList(list).map(a => {
-  const m = /^(.*)<([^>]+)>$/.exec(a); return m && m[1].trim() ? hdr(m[1].trim().replace(/^"|"$/g, '')) + ' <' + m[2].trim() + '>' : a }).join(', ');
+  const m = /^(.*)<([^>]+)>$/.exec(a); if (!(m && m[1].trim())) return a;
+  // a name with a comma or other special character ("Last, First") must stay in quotes, or Gmail calls the header invalid
+  const nm = m[1].trim().replace(/^"|"$/g, '').replace(/\\"/g, '"');
+  const shown = /[^\x20-\x7e]/.test(nm) ? hdr(nm) : /[,;:<>@()\[\]".\\]/.test(nm) ? '"' + nm.replace(/(["\\])/g, '\\$1') + '"' : nm;
+  return shown + ' <' + m[2].trim() + '>' }).join(', ');
 function buildMime({ from, to, cc, bcc, subject, html, text, files, inReplyTo, references }) {
   const imgs = []; let n = 0;
   html = html.replace(/src=(["'])data:(image\/[a-z+.-]+);base64,([^"']+)\1/gi, (all, q, type, data) => { const id = 'img' + (++n) + '.' + Date.now().toString(36) + '@tcdesk'; imgs.push({ id, type, data }); return `src=${q}cid:${id}${q}` });
