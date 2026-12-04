@@ -863,7 +863,8 @@ async function mailThreadFile(login, thread, txId, onlyNew) {
 }
 async function mailLabel(login, thread, txId, name) {
   // the deal's own Gmail label (picked in the Email tab, or matched to one you already have) wins over the setting
-  const tx = await txFor(txId); let nm = tx && tx.f && tx.f.gmail_label ? String(tx.f.gmail_label).trim() : '';
+  // each person's own label for the deal (labels never cross from one teammate's Gmail into another's)
+  const tx = await txFor(txId); const own = (tx && tx.f && tx.f.gmail_labels) || {}; let nm = own[String(login).toLowerCase()] ? String(own[String(login).toLowerCase()]).trim() : '';
   if (!nm) nm = String(name || '').trim();
   if (!nm) { const cfg = await setting('sending'); if (!cfg.fmDoneProp) return; nm = propLabel(String(cfg.fmDonePropParent || '').trim(), ((tx && tx.f) || {}).address); }
   if (!nm) return;
