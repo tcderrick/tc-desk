@@ -263,10 +263,29 @@ function fmDoneCfg(cfg) {
   };
 }
 const propLabel = (parent, addr) => { const a = String(addr || '').split(',')[0].replace(/[\/\\]/g, '-').trim(); return a ? (parent ? parent.replace(/\/+$/, '') + '/' : '') + a : ''; };
+async function teamArchive(a, skip, markRead) {
+  if (!a || !a.msgid) return;
+  const mid = String(a.msgid).trim().replace(/[<>]/g, '');
+  const keep = (await db.doc('settings/mailkeep').get()).data() || {};
+  const people = new Map(); ADMINS.forEach(x => people.set(String(x).toLowerCase(), ''));
+  (await db.collection('logins').get()).docs.forEach(d => people.set(String(d.id).toLowerCase(), (d.data() || {}).name || ''));
+  for (const [lg, name] of people) {
+    if (skip(lg, name) || keep[lg] === true) continue;
+    try {
+      const t2 = await mailToken(lg, [GM_MOD]); const H2 = { Authorization: 'Bearer ' + t2, 'Content-Type': 'application/json' };
+      const j = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + mid), { headers: H2 })).json();
+      const th = ((j.messages || [])[0] || {}).threadId; if (!th) continue;
+      try { await mailLabel(lg, th, a.tx); } catch (e) {}
+      await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${th}/modify`, { method: 'POST', headers: H2, body: JSON.stringify({ removeLabelIds: markRead ? ['INBOX', 'UNREAD'] : ['INBOX'] }) });
+    } catch (e) { /* not a Google Workspace mailbox, or no access */ }
+  }
+}
 exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB' }, async ev => {
   const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
   const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!b || !a || a.del) return; // new mail is handled when it's filed
+  // assigned to someone: it leaves everyone else's inbox (the assignee keeps it)
+  if (a.who && a.who !== b.who && !a.done) { try { await teamArchive(a, (lg, name) => String(name).trim().toLowerCase() === String(a.who).trim().toLowerCase(), false); } catch (e) { console.warn('assign archive', e.message); } }
   const was = !!b.done, now = !!a.done; if (was === now) return;
   const cfg = await setting('sending'); const D = fmDoneCfg(cfg); if (!D || D.act === 'off') return;
   const box = a.login || mailboxOf(cfg); if (!box) return;
@@ -287,21 +306,8 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
       await call('/modify', { addLabelIds: D.act === 'keep' ? [] : ['INBOX'], removeLabelIds: ids });
     }
     await status({ archErr: '' });
-    // done by anyone = done for everyone: the same email in a teammate's own Gmail leaves their inbox too (and gets their label)
-    if (now && a.msgid && (D.act === 'archive' || D.act === 'trash')) {
-      const mid = String(a.msgid).trim().replace(/[<>]/g, '');
-      const people = new Set(ADMINS.map(x => String(x).toLowerCase())); (await db.collection('logins').get()).docs.forEach(d => people.add(String(d.id).toLowerCase()));
-      people.delete(String(box).toLowerCase());
-      for (const lg of people) {
-        try {
-          const t2 = await mailToken(lg, [GM_MOD]); const H2 = { Authorization: 'Bearer ' + t2, 'Content-Type': 'application/json' };
-          const j = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + mid), { headers: H2 })).json();
-          const th = ((j.messages || [])[0] || {}).threadId; if (!th) continue;
-          try { await mailLabel(lg, th, a.tx); } catch (e) {}
-          await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${th}/modify`, { method: 'POST', headers: H2, body: JSON.stringify({ removeLabelIds: D.read ? ['INBOX', 'UNREAD'] : ['INBOX'] }) });
-        } catch (e) { /* not a Google Workspace mailbox, or no access */ }
-      }
-    }
+    // done by anyone = done for everyone: the same email leaves teammates' inboxes too (unless they keep theirs)
+    if (now && (D.act === 'archive' || D.act === 'trash')) await teamArchive(a, lg => lg === String(box).toLowerCase(), !!D.read);
   } catch (e) { console.warn('fm done gmail', e.message); if (/not found|invalid label/i.test(e.message)) await db.doc('srv/gmlabel').set({ names: {} }, { merge: true }); await status({ archErr: 'Gmail could not update a done file email: ' + e.message }); }
 });
 /* Settings → Sending → "File email copies in the inbox": 'ours' (default) archives copies of emails the team sent,
