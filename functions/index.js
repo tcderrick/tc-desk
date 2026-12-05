@@ -266,7 +266,7 @@ const propLabel = (parent, addr) => { const a = String(addr || '').split(',')[0]
 async function teamArchive(a, skip, markRead) {
   if (!a || !a.msgid) return;
   const mid = String(a.msgid).trim().replace(/[<>]/g, '');
-  const keep = (await db.doc('settings/mailkeep').get()).data() || {};
+  const keep = dec((await db.doc('settings/mailkeep').get()).data() || {}) || {};
   const people = new Map(); ADMINS.forEach(x => people.set(String(x).toLowerCase(), ''));
   (await db.collection('logins').get()).docs.forEach(d => people.set(String(d.id).toLowerCase(), (d.data() || {}).name || ''));
   for (const [lg, name] of people) {
@@ -1082,6 +1082,52 @@ async function sentTidy(login, msgId, thread, txId, again) {
   } catch (e) { console.warn('sent archive', e.message); }
   if (!again) await db.collection('mailpost').add({ login, msg: msgId || '', thread, tx: txId, at: Date.now() }).catch(() => {});
 }
+/* ---------- Out of office: turn each person's Gmail auto-reply on and off on their schedule ---------- */
+const GM_SET = 'https://www.googleapis.com/auth/gmail.settings.basic';
+function oooParts(tz, t) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
+  const p = {}; f.formatToParts(new Date(t)).forEach(x => { p[x.type] = x.value; });
+  return { day: `${p.year}-${p.month}-${p.day}`, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), min: (+p.hour % 24) * 60 + (+p.minute) };
+}
+const hm = s => { const m = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+function oooActive(c, t) {
+  if (!c) return false; const p = oooParts(c.tz, t);
+  if ((c.custom || []).some(r => r && r.from && p.day >= r.from && p.day <= (r.to || r.from))) return true;
+  if (c.weeklyOn && (c.days || []).includes(p.wd)) return true;
+  if (c.dailyOn) { const f = hm(c.from), to = hm(c.to); if (f != null && to != null && f !== to) { if (f > to ? (p.min >= f || p.min < to) : (p.min >= f && p.min < to)) return true; } }
+  return false;
+}
+function oooBack(c, t) { let x = Math.ceil(t / 9e5) * 9e5; for (let i = 0; i < 96 * 60; i++, x += 9e5) if (!oooActive(c, x)) return x; return 0; }
+function oooFill(s, c, t) {
+  const back = oooBack(c, t);
+  const txt = back ? new Date(back).toLocaleString('en-US', { timeZone: c.tz || 'America/Los_Angeles', weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'soon';
+  return String(s || '').split('{back}').join(txt);
+}
+async function oooSweep() {
+  const all = dec((await db.doc('settings/ooo').get()).data() || {}) || {};
+  const stRef = db.doc('settings/ooostate'); const st = dec((await stRef.get()).data() || {}) || {}; let changed = false;
+  const now = Date.now();
+  for (const [lg, c] of Object.entries(all)) {
+    if (!c || typeof c !== 'object' || !/@/.test(lg)) continue;
+    const want = !!(c.on && oooActive(c, now));
+    const cur = st[lg] || {};
+    // refresh the "back at" time every few hours while it's on
+    if (cur.on === want && !(want && now - (cur.at || 0) > 3 * 3600e3) && cur.v === c.v) continue;
+    try {
+      const tok = await mailToken(lg, [GM_SET]);
+      const subj = c.subject || 'Out of office';
+      const body = oooFill(c.reply || "Thank you for your email. I'm out of the office until {back} and will reply when I'm back.", c, now);
+      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/vacation', { method: 'PUT', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' },
+        body: JSON.stringify(want ? { enableAutoReply: true, responseSubject: subj, responseBodyPlainText: body, restrictToContacts: false, restrictToDomain: false } : { enableAutoReply: false }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j.error || {}).message || ('Gmail ' + r.status)); }
+      st[lg] = { on: want, at: now, v: c.v || 0, err: '' }; changed = true;
+    } catch (e) {
+      const msg = /scope|unauthorized|not allowed|delegation/i.test(e.message) ? 'Add the gmail.settings.basic scope for TC Desk in Google Admin (same place as calendar.events).' : e.message;
+      if (cur.err !== msg) { st[lg] = Object.assign({}, cur, { err: msg, at: now }); changed = true; }
+    }
+  }
+  if (changed) await stRef.set(Object.assign({}, st, { id: 'ooostate' }));
+}
 async function postSweep() {
   const sn = await db.collection('mailpost').where('at', '<=', Date.now() - 30e3).limit(30).get();
   for (const d of sn.docs) { const r = d.data(); try { await sentTidy(r.login, r.msg, r.thread, r.tx, true); } catch (e) {} await d.ref.delete().catch(() => {}); }
@@ -1134,6 +1180,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await snoozeSweep(); } catch (e) { console.error('snooze', e.message); }
   try { await schedSweep(); } catch (e) { console.error('sched', e.message); }
   try { await postSweep(); } catch (e) { console.error('post', e.message); }
+  try { await oooSweep(); } catch (e) { console.error('ooo', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
