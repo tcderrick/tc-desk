@@ -7,7 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot,
-  getDocs, getDoc, query, limit, writeBatch, where, collectionGroup
+  getDocs, getDoc, query, limit, writeBatch, where, collectionGroup, getDocsFromCache, serverTimestamp, Timestamp, CACHE_SIZE_UNLIMITED
 } from 'firebase/firestore';
 import { getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai';
 import { getMessaging, getToken, deleteToken, onMessage, isSupported as msgSupported } from 'firebase/messaging';
@@ -25,7 +25,7 @@ const ADMINS = ['tc@derrick.club'];
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 let fs;
-try { fs = initializeFirestore(fbApp, { ignoreUndefinedProperties: true, localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) }
+try { fs = initializeFirestore(fbApp, { ignoreUndefinedProperties: true, localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED }) }) }
 catch (e) { fs = initializeFirestore(fbApp, { ignoreUndefinedProperties: true }) }
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 
@@ -48,19 +48,12 @@ const dbShim = {
     path = WSP + path;
     return {
       doc: id => ({
-        set: data => setDoc(doc(fs, path, id), enc(JSON.parse(JSON.stringify(data)))),
-        delete: () => deleteDoc(doc(fs, path, id)),
+        set: data => { const o = enc(JSON.parse(JSON.stringify(data))); if (SYNC_COLS.has(colName(path))) o._u = serverTimestamp(); return setDoc(doc(fs, path, id), o); },
+        delete: () => { const r = deleteDoc(doc(fs, path, id)); if (SYNC_COLS.has(colName(path))) r.then(() => setDoc(doc(fs, tombPath(path), colName(path) + '__' + id), { p: path, id, _u: serverTimestamp() })).catch(() => {}); return r; },
         get: async () => { const d = await getDoc(doc(fs, path, id)); return d.exists() ? dec(d.data()) : null },
         onSnapshot: (next, err) => onSnapshot(doc(fs, path, id), s => next({ id, exists: s.exists(), data: () => s.exists() ? dec(s.data()) : undefined }), e => { console.error(path + '/' + id, e); err && err(e); })
       }),
-      onSnapshot(next, err) {
-        // Show what's saved on this device right away, then update when the server answers.
-        let lastFC = null;
-        return onSnapshot(collection(fs, path), { includeMetadataChanges: true },
-          s => { const fc = s.metadata.fromCache; if (!s.docChanges().length && fc === lastFC) return; lastFC = fc;
-            next({ docs: s.docs.map(d => ({ id: d.id, data: () => dec(d.data()) })), metadata: { fromCache: fc && s.empty } }) },
-          e => { console.error(path, e); err && err(e); });
-      }
+      onSnapshot(next, err) { return liveCol(path, next, err); }
     };
   }
 };
@@ -71,6 +64,65 @@ const downloadsShim = {
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 2000);
   }
 };
+
+/* ---------- quick sync ----------
+   The big lists (deals, file emails, chat, sent mail, contacts) stay on this device. A visit asks the server only
+   for what changed since the last one (_u is the server time of each write; tomb/ records deletes). Once a day
+   each list is read in full to be sure nothing was missed. Tabs left in the background stop listening after 10
+   minutes and catch up when you come back. */
+const SYNC_COLS = new Set(['transactions', 'archive', 'fmail', 'chat', 'outbox', 'contacts', 'mailnote', 'mailfu']);
+const colName = p => String(p).split('/').pop();
+const tombPath = p => String(p).replace(/[^/]+$/, 'tomb');
+const tsMs = v => (v && typeof v.toMillis === 'function') ? v.toMillis() : 0;
+const syncKey = p => 'tcdSync:' + ((auth.currentUser && auth.currentUser.uid) || '') + ':' + p;
+const LIVE = new Set(); let liveTimer = null, livePaused = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearTimeout(liveTimer); liveTimer = setTimeout(() => { livePaused = true; LIVE.forEach(l => l.stop()); }, 10 * 60e3); }
+  else { clearTimeout(liveTimer); if (livePaused) { livePaused = false; LIVE.forEach(l => l.start()); } }
+});
+function liveCol(path, next, err) {
+  const delta = SYNC_COLS.has(colName(path));
+  let unsubs = [], map = new Map(), maxU = 0, gen = 0;
+  const emit = fc => next({ docs: [...map.values()].map(d => ({ id: d.id, data: () => d.v })), metadata: { fromCache: fc && map.size === 0 } });
+  const fail = e => { console.error(path, e); err && err(e); };
+  const meta = () => { try { return JSON.parse(localStorage.getItem(syncKey(path)) || 'null'); } catch (e) { return null; } };
+  // ids deleted since the last full read: the device copy still has them, so they're skipped until the next full read
+  const deadK = () => syncKey(path) + ':dead';
+  const dead = () => { try { return new Set(JSON.parse(localStorage.getItem(deadK()) || '[]')); } catch (e) { return new Set(); } };
+  const addDead = id => { try { const d = dead(); d.add(id); localStorage.setItem(deadK(), JSON.stringify([...d].slice(-3000))); } catch (e) {} };
+  const keep = (since, full) => { if (full) { try { localStorage.removeItem(deadK()); } catch (e) {} } try { const m = meta() || {}; localStorage.setItem(syncKey(path), JSON.stringify({ since, at: full ? Date.now() : (m.at || Date.now()), n: map.size })); } catch (e) {} };
+  const full = () => {
+    let lastFC = null;
+    unsubs.push(onSnapshot(collection(fs, path), { includeMetadataChanges: true }, s => {
+      const fc = s.metadata.fromCache; if (!s.docChanges().length && fc === lastFC) return; lastFC = fc;
+      map = new Map(s.docs.map(d => [d.id, { id: d.id, v: dec(d.data()), u: tsMs(d.get('_u')) }]));
+      if (delta && !fc && !s.metadata.hasPendingWrites) { let m = 0; s.docs.forEach(d => { m = Math.max(m, tsMs(d.get('_u'))); }); maxU = m || (Date.now() - 15 * 60e3); keep(maxU, true); }
+      emit(fc);
+    }, fail));
+  };
+  const start = async () => {
+    const my = ++gen; unsubs.forEach(u => u()); unsubs = [];
+    if (!delta) { full(); return; }
+    const m = meta(); let cached = [];
+    if (m && m.since && Date.now() - (m.at || 0) < 24 * 3600e3) { try { cached = (await getDocsFromCache(collection(fs, path))).docs; } catch (e) { cached = []; } }
+    if (my !== gen) return;
+    if (!m || !m.since || Date.now() - (m.at || 0) >= 24 * 3600e3 || cached.length < (m.n || 0) * 0.9) { full(); return; }
+    if (!map.size) { const D = dead(); map = new Map(cached.filter(d => !D.has(d.id)).map(d => [d.id, { id: d.id, v: dec(d.data()), u: tsMs(d.get('_u')) }])); emit(true); }
+    maxU = Math.max(maxU, m.since); const since = Timestamp.fromMillis(Math.max(0, maxU - 120e3));
+    unsubs.push(onSnapshot(query(collection(fs, path), where('_u', '>', since)), s => {
+      let ch = false;
+      s.docChanges().forEach(c => { if (c.type === 'removed') return; const D = dead(); if (D.has(c.doc.id)) { D.delete(c.doc.id); try { localStorage.setItem(deadK(), JSON.stringify([...D])); } catch (e) {} } const u = tsMs(c.doc.get('_u')); map.set(c.doc.id, { id: c.doc.id, v: dec(c.doc.data()), u }); ch = true; if (u > maxU) maxU = u; });
+      if (!s.metadata.fromCache && !s.metadata.hasPendingWrites) keep(maxU, false);
+      if (ch || !s.metadata.fromCache) emit(false);
+    }, fail));
+    unsubs.push(onSnapshot(query(collection(fs, tombPath(path)), where('_u', '>', since)), s => {
+      let ch = false; s.docChanges().forEach(c => { const t = c.doc.data() || {}; if (t.p !== path) return; const cur = map.get(t.id); if (cur && cur.u > tsMs(t._u)) return; addDead(t.id); if (map.delete(t.id)) ch = true; }); if (ch) emit(false);
+    }, e => console.warn('tomb', e)));
+  };
+  const L = { start: () => { start(); }, stop: () => { gen++; unsubs.forEach(u => u()); unsubs = []; } };
+  LIVE.add(L); if (!livePaused) start();
+  return () => { L.stop(); LIVE.delete(L); };
+}
 
 /* ---------- login screen ---------- */
 const shell = html => { $('#app').innerHTML = `<div class="login"><div class="lbox"><div class="brand big"><img src="/favicon.svg" width="30" height="30" alt="">TC Desk</div>${html}</div></div>`; };

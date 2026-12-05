@@ -29,11 +29,29 @@ const enc = d => hasNested(d, false) ? { __json: JSON.stringify(d) } : d;
 const clean = o => JSON.parse(JSON.stringify(o));
 const addrOf = v => String(v || '').toLowerCase().replace(/.*</, '').replace(/>.*/, '').trim();
 const splitList = v => String(v || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
-async function setting(id) { const s = await db.doc('settings/' + id).get(); return s.exists ? dec(s.data()) : {}; }
+const _setC = {};
+async function setting(id) { const c = _setC[id]; if (c && Date.now() - c.at < 60e3) return c.v; const s = await db.doc('settings/' + id).get(); const v = s.exists ? dec(s.data()) : {}; _setC[id] = { v, at: Date.now() }; return v; }
 const mailboxOf = cfg => addrOf(cfg.fileBase) || ADMINS[0] || '';
+const _teamC = {};
+/* ---------- quick sync: devices fetch only what changed since their last visit ----------
+   Docs in these lists carry _u (server time of the last write). A delete leaves tomb/<list>__<id>. */
+const SYNC_COLS = new Set(['transactions', 'archive', 'fmail', 'chat', 'outbox', 'contacts', 'mailnote', 'mailfu']);
+(() => {
+  const { FieldValue } = require('firebase-admin/firestore');
+  const DR = admin.firestore.DocumentReference.prototype; const _set = DR.set, _upd = DR.update, _del = DR.delete;
+  const on = ref => ref && ref.parent && SYNC_COLS.has(ref.parent.id);
+  DR.set = function (data, opt) { if (on(this) && data && typeof data === 'object') data = Object.assign({}, data, { _u: FieldValue.serverTimestamp() }); return _set.call(this, data, opt); };
+  DR.update = function (data, ...rest) { if (on(this) && data && typeof data === 'object' && !rest.length) data = Object.assign({}, data, { _u: FieldValue.serverTimestamp() }); return _upd.call(this, data, ...rest); };
+  DR.delete = function (...a) {
+    const ref = this; const r = _del.apply(this, a);
+    if (on(ref)) r.then(() => { const base = ref.parent.parent ? ref.parent.parent.path + '/' : ''; return _set.call(db.doc(base + 'tomb/' + ref.parent.id + '__' + ref.id), { p: ref.parent.path, id: ref.id, _u: FieldValue.serverTimestamp() }); }).catch(() => {});
+    return r;
+  };
+})();
 async function isTeam(email) {
   if (!email) return false; if (ADMINS.includes(email)) return true;
-  const s = await db.doc('logins/' + email).get(); return s.exists;
+  const c = _teamC[email]; if (c && Date.now() - c.at < 10 * 60e3) return c.v; // every mail request asks; remember for 10 minutes
+  const s = await db.doc('logins/' + email).get(); _teamC[email] = { v: s.exists, at: Date.now() }; return s.exists;
 }
 async function status(patch) {
   const ref = db.doc('settings/srvstatus'); const cur = (await ref.get()).data() || {};
@@ -160,7 +178,7 @@ exports.outSend = onDocumentWritten({ document: 'outbox/{id}', memory: '512MiB',
 /* ---------- file email: mail sent to each deal's address ---------- */
 let codeCache = { at: 0, map: {} };
 async function dealCodes() {
-  if (Date.now() - codeCache.at < 5 * 60e3) return codeCache.map;
+  if (Date.now() - codeCache.at < 6 * 3600e3) return codeCache.map;
   const map = {};
   for (const col of ['transactions', 'archive']) {
     const s = await db.collection(col).get();
@@ -668,20 +686,21 @@ async function eodBuild(day, since, until) {
   const start = since || ptDayStart(day), end = until || (since ? Date.now() : start + 864e5); const inDay = ms => +ms >= start && +ms < end;
   const days = new Set(); for (let t = start; t < end && days.size < 10; t += 6 * 36e5) days.add(ptParts(new Date(t)).day); if (days.size < 10) days.add(ptParts(new Date(end - 1)).day);
   const tx = {};
-  for (const c of ['transactions', 'archive']) (await db.collection(c).get()).docs.forEach(d => { const o = dec(d.data()); if (o) tx[d.id] = o; });
   const per = {}; const add = (id, it) => { if (!id || id === '__team') return; (per[id] = per[id] || []).push(it); };
+  const since0 = start - 864e5; // a day of slack for mail dated earlier than it was filed
   (await db.collection('act').where('day', 'in', [...days]).get()).docs.forEach(d => { const a = d.data(); if (a.at ? !inDay(a.at) : a.day !== day) return; add(a.tx, { k: a.k, t: a.t, by: a.by || '', at: a.at, key: a.key || '' }); });
-  (await db.collection('outbox').get()).docs.forEach(d => { const o = dec(d.data()); if (!o || o.st !== 'sent' || !inDay(o.sentAt)) return; add(o.txId, { k: o.sd ? 'remind' : 'email', t: (o.sd ? 'Document reminder: ' : 'Emailed: ') + (o.subject || '(no subject)') + (o.to ? ' → ' + String(o.to).replace(/<[^>]*>/g, '').slice(0, 80) : ''), by: o.byName || '', at: o.sentAt }); });
-  (await db.collection('fmail').get()).docs.forEach(d => { const r = dec(d.data()); if (!r || r.del || !inDay(r.at || r.date)) return; add(r.tx, { k: 'fmail', t: `File email from ${String(r.from || '').replace(/<.*>/, '').replace(/"/g, '').trim() || 'someone'}: ${r.subject || ''}`, by: '', at: r.at || r.date }); });
+  (await db.collection('outbox').where('sentAt', '>=', start).get()).docs.forEach(d => { const o = dec(d.data()); if (!o || o.st !== 'sent' || !inDay(o.sentAt)) return; add(o.txId, { k: o.sd ? 'remind' : 'email', t: (o.sd ? 'Document reminder: ' : 'Emailed: ') + (o.subject || '(no subject)') + (o.to ? ' → ' + String(o.to).replace(/<[^>]*>/g, '').slice(0, 80) : ''), by: o.byName || '', at: o.sentAt }); });
+  (await db.collection('fmail').where('at', '>=', since0).get()).docs.forEach(d => { const r = dec(d.data()); if (!r || r.del || !inDay(r.at || r.date)) return; add(r.tx, { k: 'fmail', t: `File email from ${String(r.from || '').replace(/<.*>/, '').replace(/"/g, '').trim() || 'someone'}: ${r.subject || ''}`, by: '', at: r.at || r.date }); });
   const chatN = {}; let teamChat = 0; const teamBy = {};
-  (await db.collection('chat').get()).docs.forEach(d => { const m = dec(d.data()); const at = m && (m.at || m.createdAt); if (!m || !inDay(at)) return;
+  (await db.collection('chat').where('at', '>=', since0).get()).docs.forEach(d => { const m = dec(d.data()); const at = m && (m.at || m.createdAt); if (!m || !inDay(at)) return;
     if (!m.txId || m.txId === '__team') { teamChat++; if (m.by) teamBy[m.by] = 1; return; }
     const c = chatN[m.txId] = chatN[m.txId] || { n: 0, by: {}, at: 0 }; c.n++; if (m.by) c.by[m.by] = (c.by[m.by] || 0) + 1; c.at = Math.max(c.at, at); });
   Object.entries(chatN).forEach(([id, c]) => add(id, { k: 'chat', t: `${c.n} chat message${c.n === 1 ? '' : 's'}${Object.keys(c.by).length ? ' (' + Object.keys(c.by).join(', ') + ')' : ''}`, by: '', at: c.at, n: c.n }));
   const pN = {};
-  (await db.collection('pchat').get()).docs.forEach(d => { const m = dec(d.data()); if (!m || !inDay(m.at) || !m.txId) return; const k = m.txId + '|' + (m.from === 'client' ? 'in' : 'out');
+  (await db.collection('pchat').where('at', '>=', since0).get()).docs.forEach(d => { const m = dec(d.data()); if (!m || !inDay(m.at) || !m.txId) return; const k = m.txId + '|' + (m.from === 'client' ? 'in' : 'out');
     const c = pN[k] = pN[k] || { n: 0, by: {}, at: 0 }; c.n++; if (m.by) c.by[m.by] = 1; c.at = Math.max(c.at, m.at); });
   Object.entries(pN).forEach(([k, c]) => { const [id, dir] = k.split('|'); add(id, { k: 'portal', t: dir === 'in' ? `${c.n} portal message${c.n === 1 ? '' : 's'} from ${Object.keys(c.by).join(', ') || 'the agent'}` : `${c.n} portal repl${c.n === 1 ? 'y' : 'ies'} sent`, by: dir === 'in' ? '' : Object.keys(c.by).join(', '), at: c.at, n: c.n }); });
+  for (const id of Object.keys(per)) { for (const c of ['transactions', 'archive']) { const d = await db.doc(c + '/' + id).get(); if (d.exists) { tx[id] = dec(d.data()); break; } } }
   const agentOf = t => { const f = (t && t.f) || {}; return String((t && t.kind === 'listing' || f.side === 'Seller' ? f.la_name : f.ba_name) || (f.side === 'Dual' ? f.la_name : '') || '').trim() || 'No agent'; };
   const groups = {}; const tot = { files: 0, items: 0, task: 0, email: 0, fmail: 0, chat: 0, portal: 0, date: 0, doc: 0 }; const people = {};
   Object.entries(per).forEach(([id, L]) => {
@@ -878,12 +897,13 @@ exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', ti
    The app writes mailfile/{id} = { login, thread, msg, tx, auto } (rules: login must be the writer's own address).
    The server reads that person's mailbox (domain-wide access), copies every message of the thread onto the deal's
    File email tab, adds the property label in their Gmail (Settings → Sending), and with auto keeps filing new replies. */
-async function mailThreadFile(login, thread, txId, onlyNew) {
+async function mailThreadFile(login, thread, txId, onlyNew, only) {
   let tx = await txFor(txId); if (!tx) { await new Promise(r => setTimeout(r, 6000)); tx = await txFor(txId); } if (!tx) throw new Error('That deal was not found');
   const hit = { id: txId, addr: (tx.f || {}).address || '' };
   const t = await gmail(login, `threads/${thread}?format=minimal`); let n = 0;
   for (const m of (t.messages || [])) {
     if ((m.labelIds || []).includes('DRAFT')) continue;
+    if (only && !only.includes(m.id)) continue;
     if (onlyNew && (await db.doc('fmail/' + m.id).get()).exists) continue;
     try { const r = await importFull(login, m.id, hit, { rec: { login, via: 'mail' }, refile: !onlyNew }); if (r) n++; } catch (e) { console.warn('mail file', m.id, e.message); }
   }
@@ -1141,7 +1161,14 @@ async function mailRuleSweep() {
     const r = dec(d.data()); if (!r.login || !r.thread || !r.tx) continue;
     // conversations quiet for 5 days stop being checked
     if ((r.last || r.at || 0) < Date.now() - 5 * 864e5) { await d.ref.delete().catch(() => {}); continue; }
-    try { const n = await mailThreadFile(r.login, r.thread, r.tx, true); if (n) { try { await mailLabel(r.login, r.thread, r.tx, r.label); } catch (e) {} await d.ref.set({ last: Date.now() }, { merge: true }); } }
+    try {
+      const t = await gmail(r.login, `threads/${r.thread}?format=minimal`);
+      const ids = (t.messages || []).filter(m => !(m.labelIds || []).includes('DRAFT')).map(m => m.id);
+      const seen = new Set(Array.isArray(r.seen) ? r.seen : []); if (Array.isArray(r.seen) && ids.every(i => seen.has(i))) continue;
+      const n = await mailThreadFile(r.login, r.thread, r.tx, true, Array.isArray(r.seen) ? ids.filter(i => !seen.has(i)) : null);
+      if (n) { try { await mailLabel(r.login, r.thread, r.tx, r.label); } catch (e) {} }
+      await d.ref.set(n ? { last: Date.now(), seen: ids } : { seen: ids }, { merge: true });
+    }
     catch (e) { if (e.status === 404 || /not found/i.test(e.message)) await d.ref.delete().catch(() => {}); else console.warn('mail rule', e.message); }
   }
 }
@@ -1265,11 +1292,14 @@ async function digestDaily(cfg) {
   await ref.set(Object.assign({}, st, forced ? { forceDone: G.force } : { last: now.day }, { at: Date.now(), sent }));
   await db.doc('settings/digest').set(enc(Object.assign({}, G, { lastSent: Date.now() })));
 }
+const _sdScan = {};
 async function sdDaily(cfg) {
   const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
   const BH = await setting('bizhours'); const bizDays = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
   const offToday = !bizDays.includes(wdN) || (BH.hol || []).includes(now.day);
+  if (offToday || now.hour < 6 || now.hour >= 21) { if (Date.now() - (_sdScan.at || 0) < 55 * 60e3) return; }
+  _sdScan.at = Date.now();
   const snap = await db.collection('sdq').where('pending', '>', 0).get();
   const due = x => { if (offToday) return false;
     const days = Array.isArray(x.days) && x.days.length ? x.days : [1, 2, 3, 4, 5]; const hour = +x.hour || 9;
