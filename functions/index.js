@@ -48,6 +48,27 @@ const SYNC_COLS = new Set(['transactions', 'archive', 'fmail', 'chat', 'outbox',
     return r;
   };
 })();
+/* Quick sync safety net: a write that didn't stamp _u (an app that hasn't reloaded since the update,
+   a bulk import) gets stamped here, so every device's quick sync picks it up. A delete gets its tomb. */
+async function syncStamp(ev) {
+  const col = ev.params.col; if (!SYNC_COLS.has(col)) return;
+  const { FieldValue } = require('firebase-admin/firestore');
+  const b = ev.data && ev.data.before, a = ev.data && ev.data.after; if (!a) return;
+  const isTs = v => v && typeof v.toMillis === 'function';
+  if (!a.exists) {
+    const ref = a.ref; const now = await ref.get().catch(() => null); if (now && now.exists) return;
+    const base = ev.params.w ? `ws/${ev.params.w}/` : '';
+    const tref = db.doc(`${base}tomb/${col}__${ev.params.id}`); const t = await tref.get().catch(() => null);
+    if (t && t.exists) return;
+    await tref.set({ p: ref.parent.path, id: ev.params.id, _u: FieldValue.serverTimestamp() }).catch(() => {});
+    return;
+  }
+  const au = a.get('_u'), bu = b && b.exists ? b.get('_u') : null;
+  if (isTs(au) && !(isTs(bu) && au.isEqual(bu))) return;
+  await a.ref.update({ _u: FieldValue.serverTimestamp() }).catch(() => {});
+}
+exports.syncStamp = onDocumentWritten({ document: '{col}/{id}', memory: '256MiB' }, syncStamp);
+exports.syncStampWs = onDocumentWritten({ document: 'ws/{w}/{col}/{id}', memory: '256MiB' }, syncStamp);
 async function isTeam(email) {
   if (!email) return false; if (ADMINS.includes(email)) return true;
   const c = _teamC[email]; if (c && Date.now() - c.at < 10 * 60e3) return c.v; // every mail request asks; remember for 10 minutes

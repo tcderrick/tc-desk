@@ -74,7 +74,7 @@ const SYNC_COLS = new Set(['transactions', 'archive', 'fmail', 'chat', 'outbox',
 const colName = p => String(p).split('/').pop();
 const tombPath = p => String(p).replace(/[^/]+$/, 'tomb');
 const tsMs = v => (v && typeof v.toMillis === 'function') ? v.toMillis() : 0;
-const syncKey = p => 'tcdSync:' + ((auth.currentUser && auth.currentUser.uid) || '') + ':' + p;
+const syncKey = p => 'tcdSync2:' + ((auth.currentUser && auth.currentUser.uid) || '') + ':' + p;
 const LIVE = new Set(); let liveTimer = null, livePaused = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearTimeout(liveTimer); liveTimer = setTimeout(() => { livePaused = true; LIVE.forEach(l => l.stop()); }, 10 * 60e3); }
