@@ -10,6 +10,8 @@ const mask = v => String(v || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, m => m.spl
   console.log('SENDING', JSON.stringify(pick));
   console.log('MAILKEEP', mask(JSON.stringify(dec((await db.doc('settings/mailkeep').get()).data() || {}))));
   const st = dec((await db.doc('settings/srvstatus').get()).data() || {}) || {}; console.log('ARCHERR', mask(st.archErr || ''));
+  const since = Date.now() - 3 * 3600e3; const all = (await db.collection('fmail').where('_u', '>', admin.firestore.Timestamp.fromMillis(since)).get()).docs.map(d => Object.assign({ id: d.id }, dec(d.data())));
+  all.filter(r => r.done && r.done.at > since).forEach(r => console.log('DONE', r.id, '| subj', mask(r.subject).slice(0, 70), '| login', mask(r.login), '| thread', r.thread || '', '| msgid', !!r.msgid, '| by', r.done.by, new Date(r.done.at).toISOString(), '| who', r.who || ''));
   const txs = (await db.collection('transactions').get()).docs.map(d => [d.id, dec(d.data())]).filter(([, t]) => /1547 Solitude/i.test((t.f || {}).address || ''));
   for (const [id] of txs) {
     const fm = (await db.collection('fmail').where('tx', '==', id).get()).docs.map(d => Object.assign({ id: d.id }, dec(d.data())));
