@@ -1087,7 +1087,18 @@ body.emdrop .ematt{outline:2px dashed #1570ef;outline-offset:4px;border-radius:8
 #tcBub .crxpop{z-index:60}
 .mltools .mldone{background:#067647;border-color:#067647;color:#fff;font-weight:700}
 .mltools .mldone:hover{background:#05603a}
+.own>span:first-child{min-width:96px}
+.own .cdrow{flex:1;display:grid;grid-template-columns:2fr .9fr 1fr 1.2fr 2fr;gap:8px;align-items:center;margin-left:14px;min-width:0}
+.own .cdrow0{display:none}
+.cdrow .cds{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
+.cdrow .cds-crit{justify-content:flex-start}
+.cdrow .cds-ds,.cdrow .cds-coe{justify-content:center}
+.cdrow .cds-mail{justify-content:center}
+.cdrow .cds-task{justify-content:flex-end}
+.cdrow .cdover{margin-left:0}
+@media (max-width:900px){.own .cdrow{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}.cdrow .cds:empty{display:none}}
 /*DARK*/
+
 
 
 
