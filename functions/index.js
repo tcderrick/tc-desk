@@ -1103,6 +1103,9 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
       const clearCache = async () => { const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; Object.keys(map).forEach(k => { if (k.startsWith(login + '|')) delete map[k]; }); await ref.set({ names: map }, { merge: false }).catch(() => {}); };
       try {
         if (o.op === 'create') { const id = await gmLabelId(tok, String(o.name || ''), login); res.json({ id }); return; }
+        if (o.op === 'del') { const id = String(o.id || ''); if (!id) throw new Error('No label');
+          const r = await fetch(G + 'labels/' + encodeURIComponent(id), { method: 'DELETE', headers: H }); if (!r.ok && r.status !== 404) { const j = await r.json().catch(() => ({})); throw new Error((j.error || {}).message || 'Gmail ' + r.status); }
+          await clearCache(); delete _lblC[login]; res.json({ ok: true }); return; }
         if (o.op === 'rename') { const j = await jr(await fetch(G + 'labels/' + encodeURIComponent(String(o.id)), { method: 'PATCH', headers: H, body: JSON.stringify({ name: String(o.name || '').trim() }) })); await clearCache(); res.json({ label: j }); return; }
         if (o.op === 'filters') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { headers: { Authorization: 'Bearer ' + ft } })); res.json({ filters: j.filter || [] }); return; }
         if (o.op === 'fadd') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { method: 'POST', headers: { Authorization: 'Bearer ' + ft, 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: o.criteria || { query: String(o.query || '') }, action: o.action || { addLabelIds: [String(o.labelId)] } }) })); res.json({ filter: j }); return; }
