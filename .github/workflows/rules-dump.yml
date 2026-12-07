@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
       - run: cd functions && npm ci --omit=dev --silent
-      - run: node scripts/rules-dump.js > /tmp/status.log 2>&1; gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="fmdonegmail"' --project tc-desk --freshness=2h --limit 40 --format='value(timestamp,severity,textPayload)' 2>&1 | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/x@x/g' | cut -c1-250 >> /tmp/status.log; wc -l /tmp/status.log
+      - run: node scripts/rules-dump.js > /tmp/status.log 2>&1; wc -l /tmp/status.log
       - if: always()
         run: |
           git config user.name "TC Desk Bot"; git config user.email tcdesk-bot@users.noreply.github.com
