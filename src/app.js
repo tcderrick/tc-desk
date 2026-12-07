@@ -3585,6 +3585,21 @@ function mailCntSync(){const M=MV();if(!M||!M.lc||!M.th)return;M._cs=M._cs||{};c
 async function mailCntRefresh(){const M=MV();const ids=[...(M._cq||[])].filter(id=>id==='INBOX'||(M.labels||[]).some(l=>l.id===id));M._cq=new Set();if(!ids.length||!window.tcdMail||!window.tcdMail.readReady())return;
  try{const r=await mailPool(ids,id=>mgGet('labels/'+encodeURIComponent(id)),2);M.lc=M.lc||{};r.forEach((x,i)=>{if(x)M.lc[ids[i]]=x.threadsUnread||0});mailSideRedraw()}catch(e){}}
 setInterval(()=>{try{if(S.view==='mail')mailCntSync()}catch(e){}},1200);
+/* Done in File email = done in your inbox: an inbox conversation whose emails are all marked done on the deal
+   (newest one included) leaves the inbox with ..Old and the property label. Unless you keep your inbox (Settings). */
+function mailDoneSweep(){const M=MV();if(!M||!M.list||(M.view!=='inbox'&&M.view!=='needs'))return;const me=mailMe();if(((setGet('mailkeep')||{})[me])===true)return;
+ const by=new Map();(S.fmail||[]).forEach(r=>{if(r.del)return;const k=String(r.msgid||'').trim();if(!k)return;const o=by.get(k)||{done:false,tx:r.tx};if(r.done)o.done=true;by.set(k,o)});
+ let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mldone')||'{}')}catch(e){}
+ const out=[];M.list.forEach(id=>{const th=M.th[id];if(!th||!th.inbox||th.synth||!Array.isArray(th.msgs)||(M.comp&&M.comp.thid===id))return;const ms=th.msgs.filter(m=>!(m.labels||[]).includes('DRAFT'));if(!ms.length)return;
+  const last=ms[ms.length-1];const L=by.get(String(last.msgid||'').trim());if(!L||!L.done)return;
+  if(ms.some(m=>{const x=by.get(String(m.msgid||'').trim());return x&&!x.done}))return;if(seen[id]===last.id)return;seen[id]=last.id;out.push({th,tx:L.tx})});
+ if(!out.length)return;try{const ks=Object.keys(seen);if(ks.length>500)ks.slice(0,ks.length-500).forEach(k=>delete seen[k]);localStorage.setItem('tcd_mldone',JSON.stringify(seen))}catch(e){}
+ const old=(M.labels||[]).find(l=>l.name.toLowerCase()==='..old');
+ out.forEach(({th,tx})=>{const add=[];if(old&&!th.labels.includes(old.id))add.push(old.id);const t=getTx(tx);const pl=t&&mlLabelOf(t);if(pl&&!th.labels.includes(pl.id))add.push(pl.id);
+  th.labels=th.labels.filter(x=>x!=='INBOX').concat(add);th.inbox=false;mailAct(th.id,'mod',{add,rm:['INBOX'],addNames:[]})});
+ const gone=new Set(out.map(o=>o.th.id));M.list=M.list.filter(id=>!gone.has(id));if(gone.has(M.sel))M.sel='';renderMail();
+ toast(out.length===1?'"'+String(out[0].th.subject||'An email').slice(0,60)+'" was marked done in File email, so it left your inbox':out.length+' emails marked done in File email left your inbox')}
+setInterval(()=>{try{if(S.view==='mail'&&!document.hidden)mailDoneSweep()}catch(e){}},5000);
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}
  const L=M.list.map(id=>M.th[id]).filter(t=>t&&!seen[t.id]&&!mailFiledTx(t)&&(mailSuggest(t)||{}).sure);if(!L.length)return;
