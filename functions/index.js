@@ -1163,6 +1163,8 @@ async function sentTidy(login, msgId, thread, txId, again) {
   login = String(login || '').toLowerCase(); if (!login || !thread) return;
   try { await mailLabel(login, thread, txId); } catch (e) { console.warn('sent label', e.message); }
   if (!again) await db.collection('mailpost').add({ login, msg: msgId || '', thread, tx: txId, at: Date.now() }).catch(() => {});
+  // replies to an email sent from TC Desk keep filing to the deal (unless someone already set this conversation up)
+  if (!again && txId) { const rref = db.doc('mailrule/' + (login + '_' + thread).replace(/[^\w.@+-]/g, '_')); try { const ex = await rref.get(); if (!ex.exists) await rref.set({ login, thread, tx: String(txId), by: 'sent', at: Date.now(), subject: '', label: '' }); } catch (e) { console.warn('sent rule', e.message); } }
 }
 /* ---------- Out of office: turn each person's Gmail auto-reply on and off on their schedule ---------- */
 const GM_SET = 'https://www.googleapis.com/auth/gmail.settings.basic';
