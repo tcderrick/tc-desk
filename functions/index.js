@@ -1116,11 +1116,6 @@ exports.calSync = onDocumentCreated({ document: 'calsync/{id}', memory: '256MiB'
 async function sentTidy(login, msgId, thread, txId, again) {
   login = String(login || '').toLowerCase(); if (!login || !thread) return;
   try { await mailLabel(login, thread, txId); } catch (e) { console.warn('sent label', e.message); }
-  try {
-    const tok = await mailToken(login, [GM_MOD]);
-    try { const L = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: { Authorization: 'Bearer ' + tok } })).json(); const old = (L.labels || []).find(l => String(l.name).toLowerCase() === '..old'); if (old) await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [old.id] }) }); } catch (e) { console.warn('sent old', e.message); }
-    await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ removeLabelIds: ['INBOX'] }) });
-  } catch (e) { console.warn('sent archive', e.message); }
   if (!again) await db.collection('mailpost').add({ login, msg: msgId || '', thread, tx: txId, at: Date.now() }).catch(() => {});
 }
 /* ---------- Out of office: turn each person's Gmail auto-reply on and off on their schedule ---------- */
