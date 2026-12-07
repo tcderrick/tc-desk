@@ -335,7 +335,7 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
   try {
     const ids = [];
     if (D.label.trim()) ids.push(await gmLabelId(tok, D.label, box));
-    if (D.prop) { const tx = await txFor(a.tx); const nm = propLabel(D.parent, ((tx && tx.f) || {}).address); if (nm) ids.push(await gmLabelId(tok, nm, box)); }
+    if (D.prop) { const tx = await txFor(a.tx); const nm = await ownLabel(tok, box, tx, D.parent); if (nm) ids.push(await gmLabelId(tok, nm, box)); }
     if (now) {
       const rm = []; if (D.read) rm.push('UNREAD'); if (D.act === 'archive' || D.act === 'trash') rm.push('INBOX');
       if (ids.length || rm.length) await call('/modify', { addLabelIds: ids, removeLabelIds: rm });
@@ -930,14 +930,57 @@ async function mailThreadFile(login, thread, txId, onlyNew, only) {
   }
   return n;
 }
+/* ---------- each person's own property label ----------
+   Their label for the deal if they picked one; else one they already have for the address (nested ones first,
+   e.g. "..Property Files/Foxworthy 1424 Ave"); else a new one in that style ("Main 123 St") under their parent label. */
+const SV_SFX = new Set(['st','street','ave','avenue','rd','road','blvd','boulevard','dr','drive','ln','lane','ct','court','way','pl','place','cir','circle','ter','terrace','pkwy','parkway','hwy','loop','sq','trl']);
+const SV_LEAD = new Set(['paseo','avenida','calle','camino','via','vía','corte','plaza','sendero','vereda','circulo','calzada']);
+const SV_ART = new Set(['de','del','la','las','los','el']);
+function svStreet(a) {
+  const T = String(a || '').split(',')[0].trim().split(/\s+/).filter(Boolean); if (!T.length) return '';
+  const SUF = { avenue: 'Ave', street: 'St', boulevard: 'Blvd', road: 'Rd', drive: 'Dr', lane: 'Ln', court: 'Ct', place: 'Pl', circle: 'Cir', terrace: 'Ter', parkway: 'Pkwy', highway: 'Hwy', square: 'Sq', trail: 'Trl', expressway: 'Expy', freeway: 'Fwy' };
+  const DIR = { north: 'N', south: 'S', east: 'E', west: 'W', northeast: 'NE', northwest: 'NW', southeast: 'SE', southwest: 'SW' }; const UNIT = { apartment: 'Apt', suite: 'Ste' };
+  const k = w => w.replace(/\.$/, '').toLowerCase();
+  const u = T.findIndex((w, ix) => ix > 1 && (UNIT[k(w)] || /^(apt|ste|unit|#)/i.test(w)));
+  const body = u > 0 ? T.slice(0, u) : T.slice(), tail = u > 0 ? T.slice(u).map(w => UNIT[k(w)] || w) : [];
+  let end = body.length - 1; if (end > 1 && DIR[k(body[end])]) { body[end] = DIR[k(body[end])]; end--; } if (end > 1 && SUF[k(body[end])]) body[end] = SUF[k(body[end])];
+  if (/^\d/.test(body[0]) && body.length > 3 && DIR[k(body[1])]) body[1] = DIR[k(body[1])];
+  return body.concat(tail).join(' ');
+}
+function svLblFmt(a) {
+  const raw = String(a || '').split(',')[0].trim(); const T = svStreet(raw).split(' ').filter(Boolean); if (T.length < 2 || !/^\d/.test(T[0])) return raw; const num = T[0];
+  const u = T.findIndex((w, i) => i > 1 && /^(#|unit|apt|ste|suite|bldg)/i.test(w)); const body = u > 0 ? T.slice(1, u) : T.slice(1), unit = u > 0 ? T.slice(u) : []; const lw = w => w.toLowerCase().replace(/\./g, '');
+  if (body.length > 1 && SV_LEAD.has(lw(body[0]))) { const lead = body.shift(); while (body.length > 1 && SV_ART.has(lw(body[0]))) body.shift(); return [].concat(body, [num, lead], unit).join(' '); }
+  let sx = -1; for (let i = 1; i < body.length; i++) if (SV_SFX.has(lw(body[i]))) sx = i;
+  const name = sx > 0 ? body.slice(0, sx) : body, tail = sx > 0 ? body.slice(sx) : []; return [].concat(name, [num], tail, unit).join(' ');
+}
+const _lblC = {};
+async function gmLabels(tok, login) {
+  const c = _lblC[login]; if (c && Date.now() - c.at < 5 * 60e3) return c.L;
+  const L = (((await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: { Authorization: 'Bearer ' + tok } })).json()).labels) || []).filter(l => l.type === 'user');
+  _lblC[login] = { at: Date.now(), L }; return L;
+}
+async function ownLabel(tok, login, tx, parentCfg) {
+  login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
+  const own = (f.gmail_labels || {})[login]; if (own && String(own).trim()) return String(own).trim();
+  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return '';
+  const L = await gmLabels(tok, login); const num = mm[1].toLowerCase();
+  const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
+  const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
+  const nested = hits.find(l => l.name.includes('/')); if (nested) return nested.name;
+  const parent = String(parentCfg || '').trim().replace(/\/+$/, '') || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
+  if (!parent && hits[0]) return hits[0].name;
+  const nm = svLblFmt(a); return parent ? parent + '/' + nm : nm;
+}
 async function mailLabel(login, thread, txId, name) {
   // the deal's own Gmail label (picked in the Email tab, or matched to one you already have) wins over the setting
   // each person's own label for the deal (labels never cross from one teammate's Gmail into another's)
   const tx = await txFor(txId); const own = (tx && tx.f && tx.f.gmail_labels) || {}; let nm = own[String(login).toLowerCase()] ? String(own[String(login).toLowerCase()]).trim() : '';
   if (!nm) nm = String(name || '').trim();
-  if (!nm) { const cfg = await setting('sending'); if (!cfg.fmDoneProp) return; nm = propLabel(String(cfg.fmDonePropParent || '').trim(), ((tx && tx.f) || {}).address); }
+  const tok = await mailToken(login, [GM_MOD]);
+  if (!nm) { const cfg = await setting('sending'); if (!cfg.fmDoneProp) return; nm = await ownLabel(tok, login, tx, cfg.fmDonePropParent); }
   if (!nm) return;
-  const tok = await mailToken(login, [GM_MOD]); const id = await gmLabelId(tok, nm, login);
+  const id = await gmLabelId(tok, nm, login);
   await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [id] }) });
 }
 exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB', timeoutSeconds: 300 }, async ev => {
@@ -966,7 +1009,7 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
         const x = dec(s.data()); if (String(x.login || '').toLowerCase() === login && (!r.tx || x.tx === r.tx)) await fr.delete();
       }
       const cfg = await setting('sending');
-      if (r.label || ((cfg.fmDoneProp) && r.tx)) { const tx = r.label ? null : await txFor(r.tx); const nm = r.label || propLabel(String(cfg.fmDonePropParent || '').trim(), ((tx && tx.f) || {}).address);
+      if (r.label || ((cfg.fmDoneProp) && r.tx)) { const tx = r.label ? null : await txFor(r.tx); const nm = r.label || await ownLabel(tok, login, tx, cfg.fmDonePropParent);
         if (nm) { try { const id = await gmLabelId(tok, nm, login); await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify({ removeLabelIds: [id] }) }); } catch (e) { console.warn('unfile label', e.message); } } }
       await ref.delete(); return;
     }
