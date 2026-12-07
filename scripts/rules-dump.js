@@ -1,22 +1,19 @@
-// Prints TC Desk's auto-file email rules (mailrule): who, which deal, label, when made, last filed.
-// Logins are shown by team name only.
+// Debug dump: File email done settings, and the File email records of one deal's conversation.
 const admin = require('../functions/node_modules/firebase-admin');
 admin.initializeApp({ projectId: 'tc-desk' });
 const db = admin.firestore();
 const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
-const day = t => t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-';
+const mask = v => String(v || '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, m => m.split('@')[0].slice(0, 3) + '@…');
 (async () => {
-  const names = {}; (await db.collection('logins').get()).docs.forEach(d => { names[d.id.toLowerCase()] = (d.data() || {}).name || ''; });
-  (await db.collection('members').get()).docs.forEach(d => { const m = dec(d.data()) || {}; const e = String(m.email || '').toLowerCase(); if (e && m.name) names[e] = names[e] || m.name; });
-  const who = e => names[String(e || '').toLowerCase()] || ('(' + String(e || '').split('@')[0].slice(0, 2) + '…)');
-  const tx = {};
-  for (const c of ['transactions', 'archive']) (await db.collection(c).get()).docs.forEach(d => { const t = dec(d.data()) || {}; tx[d.id] = { a: String((t.f || {}).address || '').split(',')[0], st: (t.f || {}).status || '', arch: c === 'archive' }; });
-  const rules = (await db.collection('mailrule').get()).docs.map(d => Object.assign({ id: d.id }, dec(d.data())));
-  rules.sort((a, b) => (b.last || b.at || 0) - (a.last || a.at || 0));
-  console.log('RULES ' + rules.length);
-  for (const r of rules) {
-    const t = tx[r.tx] || {};
-    console.log([who(r.login), t.a || ('deal ' + r.tx), (t.st || '') + (t.arch ? ' (archived)' : ''), r.label || '', 'made ' + day(r.at), 'last filed ' + day(r.last), 'seen ' + (Array.isArray(r.seen) ? r.seen.length : 0), String(r.subject || r.subj || '').slice(0, 90)].join(' | '));
+  const cfg = dec((await db.doc('settings/sending').get()).data() || {}) || {};
+  const pick = {}; Object.keys(cfg).filter(k => /^fmDone|fileBase|mailkeep/i.test(k)).forEach(k => pick[k] = mask(JSON.stringify(cfg[k])));
+  console.log('SENDING', JSON.stringify(pick));
+  console.log('MAILKEEP', mask(JSON.stringify(dec((await db.doc('settings/mailkeep').get()).data() || {}))));
+  const st = dec((await db.doc('settings/srvstatus').get()).data() || {}) || {}; console.log('ARCHERR', mask(st.archErr || ''));
+  const txs = (await db.collection('transactions').get()).docs.map(d => [d.id, dec(d.data())]).filter(([, t]) => /1547 Solitude/i.test((t.f || {}).address || ''));
+  for (const [id] of txs) {
+    const fm = (await db.collection('fmail').where('tx', '==', id).get()).docs.map(d => Object.assign({ id: d.id }, dec(d.data())));
+    fm.filter(r => /still needed/i.test(r.subject || '')).forEach(r => console.log('FM', r.id, '| login', mask(r.login), '| thread', !!r.thread, '| msgid', !!r.msgid, '| done', JSON.stringify(r.done ? { by: r.done.by, at: new Date(r.done.at).toISOString() } : null), '| who', r.who || '', '| via', r.via || '', '| from', mask(r.from), '| date', r.date ? new Date(r.date).toISOString() : ''));
   }
   process.exit(0);
 })().catch(e => { console.error('ERR', e.message); process.exit(1); });
