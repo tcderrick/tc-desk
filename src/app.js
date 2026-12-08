@@ -3625,7 +3625,16 @@ function mailDoneSweep(){const M=MV();if(!M||!M.list||(M.view!=='inbox'&&M.view!
   th.labels=th.labels.filter(x=>x!=='INBOX').concat(add);th.inbox=false;mailAct(th.id,'mod',{add,rm:['INBOX'],addNames:[]})});
  const gone=new Set(out.map(o=>o.th.id));M.list=M.list.filter(id=>!gone.has(id));if(gone.has(M.sel))M.sel='';renderMail();
  toast(out.length===1?'"'+String(out[0].th.subject||'An email').slice(0,60)+'" was marked done in File email, so it left your inbox':out.length+' emails marked done in File email left your inbox')}
-setInterval(()=>{try{if(S.view==='mail'&&!document.hidden)mailDoneSweep()}catch(e){}},5000);
+/* Filed conversations get your property label without opening them (once each; take it off and it stays off) */
+function mailLabelSweep(){const M=MV();if(!M||!M.list||!M.labels)return;if((setGet('sending')||{}).fmDoneProp===false)return;
+ let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mllbl')||'{}')}catch(e){}let n=0,ch=0;
+ for(const id of M.list){if(n>=8)break;const th=M.th[id];if(!th||th.synth||String(id).startsWith('fm:')||!Array.isArray(th.labels)||seen[id])continue;
+  const t=mailFiledTx(th);if(!t)continue;const pl=mlLabelOf(t);seen[id]=1;ch=1;
+  if(pl){if(th.labels.includes(pl.id))continue;th.labels=th.labels.concat(pl.id);(th.msgs||[]).forEach(m=>{if(m.labels&&!m.labels.includes(pl.id))m.labels.push(pl.id)});mailAct(id,'mod',{add:[pl.id],rm:[],addNames:[]});n++}
+  else{const nm=mailPropLabel(t);if(!nm)continue;mailAct(id,'mod',{add:[],rm:[],addNames:[nm]});n++;setTimeout(()=>{try{mlReloadLabels&&mlReloadLabels()}catch(e){}},3000)}}
+ if(ch){try{const ks=Object.keys(seen);if(ks.length>2000)ks.slice(0,ks.length-2000).forEach(k=>delete seen[k]);localStorage.setItem('tcd_mllbl',JSON.stringify(seen))}catch(e){}}
+ if(n)try{renderMail()}catch(e){}}
+setInterval(()=>{try{if(S.view==='mail'&&!document.hidden)mailDoneSweep();mailLabelSweep()}catch(e){}},5000);
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}
  const L=M.list.map(id=>M.th[id]).filter(t=>t&&!seen[t.id]&&!mailFiledTx(t)&&(mailSuggest(t)||{}).sure);if(!L.length)return;
