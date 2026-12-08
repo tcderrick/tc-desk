@@ -399,6 +399,10 @@ function keepFocus(fn){const a=document.activeElement;const ed=a&&a!==document.b
    while((t=w.nextNode())){const L=t.length;if(!st&&k+L>=s0){r.setStart(t,s0-k);st=1}if(st&&k+L>=s1){r.setEnd(t,s1-k);break}k+=L}
    const sel=getSelection();sel.removeAllRanges();sel.addRange(r)}else{try{b.setSelectionRange(s0,s1)}catch(e){}}
   sc.forEach(([el,top])=>{if(document.contains(el))el.scrollTop=top})}catch(e){}return out}
+/* Critical dates: typing a number of days updates the dates right away (no need to click out of the box) */
+document.addEventListener('input',e=>{const t=e.target;if(!t||!t.matches)return;
+ if(t.matches('input.cddays[data-cf="days"]')){clearTimeout(t._dT);t._dT=setTimeout(()=>{if(document.contains(t))t.dispatchEvent(new Event('change',{bubbles:true}))},350)}
+ else if(t.matches('[data-coe="days"]')){clearTimeout(S._coeT);S._coeT=setTimeout(()=>{try{const tx=getTx();if(tx&&S.view==='detail'){renderTab();cdRefresh(tx)}}catch(er){}},450)}},true);
 function renderTab(){const A=arguments;return keepFocus(()=>renderTab0.apply(null,A))}
 function renderTab0(){const tx=getTx();const el=$('#tabBody');if(tx&&el){el.innerHTML=tabBody(tx);refreshHead(tx);$('#dPh').innerHTML=phBar(tx);growAll()}}
 const grow=t=>{if(!t||t.tagName!=='TEXTAREA'||!t.dataset.f)return;t.style.height='auto';t.style.height=Math.max(t.scrollHeight+2,64)+'px'};const growAll=()=>setTimeout(()=>document.querySelectorAll('textarea[data-f]').forEach(grow),0);
