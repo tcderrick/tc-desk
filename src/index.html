@@ -1097,10 +1097,36 @@ body.emdrop .ematt{outline:2px dashed #1570ef;outline-offset:4px;border-radius:8
 .cdrow .cds-task{justify-content:flex-end}
 .cdrow .cdover{margin-left:0}
 @media (max-width:900px){.own .cdrow{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}.cdrow .cds:empty{display:none}}
-@media (min-width:761px){.mlwrap.mlwide{grid-template-columns:220px minmax(0,1fr)!important}
-.mlwrap.mlwide:not(.mlwsel)>.mlpane{display:none!important}
-.mlwrap.mlwide.mlwsel>.mllist{display:none!important}}
+@media (min-width:761px){.mlwrap.mlwide:not(.mlwsel){grid-template-columns:220px minmax(0,1fr)!important}
+.mlwrap.mlwide:not(.mlwsel)>.mlpane{display:none!important}}
+/* list rows. Split view: sender + labels + time on top, subject, then the preview, then attachments and filing */
+.mlrow .mltop{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
+.mlrow .mlsend{order:1;min-width:0;max-width:60%;display:flex;align-items:center;gap:6px;flex:0 1 auto}
+.mlrow .mlsn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mlrow .mllbls{order:3;display:flex;flex-wrap:nowrap;gap:4px;min-width:0;flex:1 1 0;overflow:hidden}
+.mlrow .mllbls:empty{display:flex}
+.mlrow .mllbls:empty{display:none}
+.mlrow .mlwhen{order:4;margin-left:auto;flex:none}
+.mlrow .mlsubline{order:5;flex-basis:100%;min-width:0;display:flex;flex-direction:column;gap:1px;margin-top:2px}
+.mlrow .mlsubj,.mlrow .mlsnip{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mlrow .mldash{display:none}
+.mlrow .mlfoot:empty{display:none}
+/* wide list (like Gmail): sender | labels | subject - preview | time on one line, attachments and filing under the subject */
+@media (min-width:761px){
+.mlwrap.mlwide:not(.mlwsel) .mlrow{padding:8px 16px}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mltop{flex-wrap:nowrap;gap:10px}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlsend{flex:0 0 190px;max-width:190px}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls{flex-wrap:nowrap;flex:none;max-width:40%;overflow:hidden}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls:empty{display:none}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlsubline{order:4;flex:1 1 auto;flex-basis:auto;flex-direction:row;margin-top:0;white-space:nowrap;overflow:hidden}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlsubj{flex:0 1 auto}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlsnip{flex:1 1 0;min-width:60px}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mldash{display:inline}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlwhen{order:5;margin-left:10px}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mlatts,.mlwrap.mlwide:not(.mlwsel) .mlrow .mlfoot{margin-left:200px}
+}
 /*DARK*/
+
 
 
 
