@@ -1114,6 +1114,16 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
         if (o.op === 'del') { const id = String(o.id || ''); if (!id) throw new Error('No label');
           const r = await fetch(G + 'labels/' + encodeURIComponent(id), { method: 'DELETE', headers: H }); if (!r.ok && r.status !== 404) { const j = await r.json().catch(() => ({})); throw new Error((j.error || {}).message || 'Gmail ' + r.status); }
           await clearCache(); delete _lblC[login]; res.json({ ok: true }); return; }
+        if (o.op === 'update') {
+          // rename and/or recolor a label; renaming a folder renames the labels inside it too
+          const id = String(o.id || ''); if (!id) throw new Error('No label'); const body = {};
+          if (o.name != null && String(o.name).trim()) body.name = String(o.name).trim();
+          if (o.color === null) body.color = { backgroundColor: null, textColor: null }; else if (o.color && o.color.backgroundColor) body.color = { backgroundColor: String(o.color.backgroundColor), textColor: String(o.color.textColor || '#ffffff') };
+          const old = String(o.oldName || '');
+          const j = await jr(await fetch(G + 'labels/' + encodeURIComponent(id), { method: 'PATCH', headers: H, body: JSON.stringify(body) }));
+          if (body.name && old && body.name !== old) { const all = (await jr(await fetch(G + 'labels', { headers: H }))).labels || []; for (const l of all) if (l.type === 'user' && l.name.startsWith(old + '/')) await jr(await fetch(G + 'labels/' + encodeURIComponent(l.id), { method: 'PATCH', headers: H, body: JSON.stringify({ name: body.name + l.name.slice(old.length) }) })).catch(() => {}); }
+          await clearCache(); delete _lblC[login]; res.json({ label: j }); return;
+        }
         if (o.op === 'rename') { const j = await jr(await fetch(G + 'labels/' + encodeURIComponent(String(o.id)), { method: 'PATCH', headers: H, body: JSON.stringify({ name: String(o.name || '').trim() }) })); await clearCache(); res.json({ label: j }); return; }
         if (o.op === 'filters') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { headers: { Authorization: 'Bearer ' + ft } })); res.json({ filters: j.filter || [] }); return; }
         if (o.op === 'fadd') { const ft = await ftok(); const j = await jr(await fetch(G + 'settings/filters', { method: 'POST', headers: { Authorization: 'Bearer ' + ft, 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: o.criteria || { query: String(o.query || '') }, action: o.action || { addLabelIds: [String(o.labelId)] } }) })); res.json({ filter: j }); return; }
