@@ -1117,6 +1117,13 @@ exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (re
           for (let i = 0; i < ids.length; i += 1000) await jr(await fetch(G + 'messages/batchModify', { method: 'POST', headers: H, body: JSON.stringify({ ids: ids.slice(i, i + 1000), addLabelIds: [String(o.labelId)] }) })).catch(e => { if (e.status !== 204) throw e; });
           res.json({ n: ids.length }); return;
         }
+        if (o.op === 'rmq') {
+          // take labels off the emails a search finds (used to clean TC Desk's own summary emails)
+          const q = String(o.query || ''); const L = (Array.isArray(o.labelIds) ? o.labelIds : []).map(String).filter(Boolean).slice(0, 100); if (!q || !L.length) throw new Error('Missing search');
+          let ids = [], pt = ''; for (let i = 0; i < 4; i++) { const j = await jr(await fetch(G + 'messages?maxResults=500&q=' + encodeURIComponent(q) + (pt ? '&pageToken=' + pt : ''), { headers: H })); ids = ids.concat((j.messages || []).map(m => m.id)); pt = j.nextPageToken; if (!pt) break; }
+          for (let i = 0; i < ids.length; i += 1000) await jr(await fetch(G + 'messages/batchModify', { method: 'POST', headers: H, body: JSON.stringify({ ids: ids.slice(i, i + 1000), removeLabelIds: L }) })).catch(e => { if (e.status !== 204) throw e; });
+          res.json({ n: ids.length }); return;
+        }
         res.status(400).json({ error: 'Unknown label action' }); return;
       } catch (e) { res.status(e.status && e.status < 600 ? e.status : 500).json({ error: String(e.message || e).slice(0, 300) }); return; }
     }
