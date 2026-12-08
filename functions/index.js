@@ -335,7 +335,7 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
   try {
     const ids = [];
     if (D.label.trim()) ids.push(await gmLabelId(tok, D.label, box));
-    if (D.prop) { const tx = await txFor(a.tx); const nm = await ownLabel(tok, box, tx, D.parent); if (nm) ids.push(await gmLabelId(tok, nm, box)); }
+    if (D.prop && (await mailPref(box)).auto !== false) { const tx = await txFor(a.tx); const nm = await ownLabel(tok, box, tx, ''); if (nm) ids.push(await gmLabelId(tok, nm, box)); }
     if (now) {
       const rm = []; if (D.read) rm.push('UNREAD'); if (D.act === 'archive' || D.act === 'trash') rm.push('INBOX');
       if (ids.length || rm.length) await call('/modify', { addLabelIds: ids, removeLabelIds: rm });
@@ -960,25 +960,32 @@ async function gmLabels(tok, login) {
   const L = (((await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: { Authorization: 'Bearer ' + tok } })).json()).labels) || []).filter(l => l.type === 'user');
   _lblC[login] = { at: Date.now(), L }; return L;
 }
+async function mailPref(login) { const all = await setting('mailprefs').catch(() => ({})); const v = (all || {})[String(login || '').toLowerCase()]; return (v && typeof v === 'object') ? v : {}; }
 async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
-  const own = (f.gmail_labels || {})[login]; if (own && String(own).trim()) return String(own).trim();
-  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return '';
-  const L = await gmLabels(tok, login); const num = mm[1].toLowerCase();
+  const L = await gmLabels(tok, login); const pref = await mailPref(login);
+  const cnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i > 0 && /(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[l.name.slice(0, i)] = (cnt[l.name.slice(0, i)] || 0) + 1; });
+  const mine = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || '';
+  const parent = String(pref.parent || '').trim().replace(/\/+$/, '') || mine || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
+  const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
+  // the label this person picked for the deal, as long as it sits in their own folder
+  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && (!parent || !par(own) || par(own) === parent)) return own;
+  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return own || '';
+  const num = mm[1].toLowerCase();
   const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
   const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
-  const nested = hits.find(l => l.name.includes('/')); if (nested) return nested.name;
-  const parent = String(parentCfg || '').trim().replace(/\/+$/, '') || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
-  if (!parent && hits[0]) return hits[0].name;
+  const inMine = hits.find(l => parent && par(l.name) === parent); if (inMine) return inMine.name;
+  if (!parent) { const nested = hits.find(l => l.name.includes('/')); if (nested) return nested.name; if (hits[0]) return hits[0].name; }
   const nm = svLblFmt(a); return parent ? parent + '/' + nm : nm;
 }
 async function mailLabel(login, thread, txId, name) {
   // the deal's own Gmail label (picked in the Email tab, or matched to one you already have) wins over the setting
   // each person's own label for the deal (labels never cross from one teammate's Gmail into another's)
   const tx = await txFor(txId); const own = (tx && tx.f && tx.f.gmail_labels) || {}; let nm = own[String(login).toLowerCase()] ? String(own[String(login).toLowerCase()]).trim() : '';
-  if (!nm) nm = String(name || '').trim();
+  const pref = await mailPref(login); const cfg0 = await setting('sending');
+  if (pref.auto === false || (pref.auto == null && !cfg0.fmDoneProp)) return;
   const tok = await mailToken(login, [GM_MOD]);
-  if (!nm) { const cfg = await setting('sending'); if (!cfg.fmDoneProp) return; nm = await ownLabel(tok, login, tx, cfg.fmDonePropParent); }
+  if (!nm) nm = await ownLabel(tok, login, tx, '');
   if (!nm) return;
   const id = await gmLabelId(tok, nm, login);
   await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [id] }) });
@@ -1009,7 +1016,7 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB'
         const x = dec(s.data()); if (String(x.login || '').toLowerCase() === login && (!r.tx || x.tx === r.tx)) await fr.delete();
       }
       const cfg = await setting('sending');
-      if (r.label || ((cfg.fmDoneProp) && r.tx)) { const tx = r.label ? null : await txFor(r.tx); const nm = r.label || await ownLabel(tok, login, tx, cfg.fmDonePropParent);
+      if (r.tx) { const tx = await txFor(r.tx); const nm = await ownLabel(tok, login, tx, '');
         if (nm) { try { const id = await gmLabelId(tok, nm, login); await fetch(base + '/modify', { method: 'POST', headers: H, body: JSON.stringify({ removeLabelIds: [id] }) }); } catch (e) { console.warn('unfile label', e.message); } } }
       await ref.delete(); return;
     }
