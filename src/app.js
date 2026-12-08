@@ -3826,7 +3826,8 @@ function mlQuery(t){const a=String(t.f.address||'').split(',')[0].trim();const T
 const myMailKey=()=>String(myLogin()||'').toLowerCase();
 const myMailPref=()=>{const v=(setGet('mailprefs')||{})[myMailKey()];return v&&typeof v==='object'?v:{}};
 const myAutoLbl=()=>{const p=myMailPref();return p.auto!=null?p.auto!==false:(setGet('sending')||{}).fmDoneProp!==false};
-function mlDetectParent(){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i+1)))c[l.name.slice(0,i)]=(c[l.name.slice(0,i)]||0)+1});return Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||((M.labels||[]).some(l=>l.name==='..Property Files')?'..Property Files':'')}
+const ML_PAST=/(^|[\/\s._-])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([\/\s._-]|$)/i;
+function mlDetectParent(){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&!ML_PAST.test(l.name.slice(0,i))&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i+1)))c[l.name.slice(0,i)]=(c[l.name.slice(0,i)]||0)+1});return Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||((M.labels||[]).some(l=>l.name==='..Property Files')?'..Property Files':'')}
 function mlParent(){return String(myMailPref().parent||'').trim().replace(/\/+$/,'')||mlDetectParent()}
 function mlSugg(t,lbl){const base=lbl?lbl.name.slice(0,lbl.name.lastIndexOf('/')+1):(mlParent()?mlParent()+'/':'');return base+mailLblFmt(t.f.address)}
 const mlLblDeals=()=>(S.tx||[]).filter(t=>t&&t.f&&!isArchTx(t)&&isOpen(t)&&/^\d/.test(String(t.f.address||'').trim()));

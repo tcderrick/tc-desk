@@ -964,7 +964,8 @@ async function mailPref(login) { const all = await setting('mailprefs').catch(()
 async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
   const L = await gmLabels(tok, login); const pref = await mailPref(login);
-  const cnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i > 0 && /(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[l.name.slice(0, i)] = (cnt[l.name.slice(0, i)] || 0) + 1; });
+  const PAST = /(^|[\/\s._-])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([\/\s._-]|$)/i; // folders for finished deals are never where new labels go
+  const cnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i > 0 && !PAST.test(l.name.slice(0, i)) && /(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[l.name.slice(0, i)] = (cnt[l.name.slice(0, i)] || 0) + 1; });
   const mine = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || '';
   const parent = String(pref.parent || '').trim().replace(/\/+$/, '') || mine || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
   const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
