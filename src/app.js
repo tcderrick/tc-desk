@@ -380,7 +380,27 @@ function renderDetail(){const tx=getTx();if(!tx){S.view='list';return renderList
 const rvBadge=tx=>{const n=checks(tx).filter(x=>x.lvl==='bad').length;return n?` <span class="pill over" style="font-size:11px">${n}</span>`:''};
 const refreshHead=tx=>{const h=$('#dHead');if(h)h.innerHTML=card(tx,false)};
 function cdRefresh(tx){refreshHead(tx);const b=document.querySelector('.tabs [data-tab=dates]');if(b){const n=cdOver(tx).length;b.innerHTML='Critical dates'+(n?` <span class="nbadge">${n}</span>`:'')}const nb=document.querySelector('nav.main [data-v=list][data-k=transaction]');if(nb)navBadgesRefresh()}
-function renderTab(){const tx=getTx();const el=$('#tabBody');if(tx&&el){el.innerHTML=tabBody(tx);refreshHead(tx);$('#dPh').innerHTML=phBar(tx);growAll()}}
+/* Background redraws (new emails, a teammate's change, a sync) must not take the cursor away or drop what you were typing.
+   Redraws you cause yourself (a click or a key a moment ago) keep the cursor if the box is still there, and never refill text. */
+let _uiAct=0;['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{_uiAct=Date.now()},true));
+function keepFocus(fn){const a=document.activeElement;const ed=a&&a!==document.body&&a.matches&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,[contenteditable="true"],[contenteditable=""]');
+ if(!ed)return fn();const mine=Date.now()-_uiAct<600;const ce=a.isContentEditable;
+ const sig=a.id?'#'+CSS.escape(a.id):a.name?a.tagName.toLowerCase()+'[name="'+CSS.escape(a.name)+'"]':null;
+ const same=[...document.querySelectorAll(a.tagName.toLowerCase()+(a.className&&typeof a.className==='string'?'.'+a.className.trim().split(/\s+/).map(c=>CSS.escape(c)).join('.'):''))];const ix=same.indexOf(a);
+ const val=ce?a.innerHTML:a.value;let s0=0,s1=0;try{if(ce){const r=getSelection().getRangeAt(0);const pre=document.createRange();pre.selectNodeContents(a);pre.setEnd(r.startContainer,r.startOffset);s0=pre.toString().length;pre.setEnd(r.endContainer,r.endOffset);s1=pre.toString().length}else{s0=a.selectionStart;s1=a.selectionEnd}}catch(e){}
+ const sc=[];let n=a.parentElement;while(n){if(n.scrollHeight>n.clientHeight+2)sc.push([n,n.scrollTop]);n=n.parentElement}
+ const out=fn();
+ try{if(document.contains(a)&&document.activeElement===a)return out;
+  let b=sig?document.querySelector(sig):null;if(!b){const L=[...document.querySelectorAll(a.tagName.toLowerCase()+(a.className&&typeof a.className==='string'?'.'+a.className.trim().split(/\s+/).map(c=>CSS.escape(c)).join('.'):''))];b=L.length===same.length?L[ix]:null}
+  if(!b)return out;
+  if(!mine){const cur=ce?b.innerHTML:b.value;if(cur!==val&&!String(cur||'').replace(/<br\s*\/?>/g,'').trim()){if(ce)b.innerHTML=val;else b.value=val;try{b.dispatchEvent(new Event('input',{bubbles:true}))}catch(e){}}}
+  b.focus({preventScroll:true});
+  if(ce){const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let k=0,t,r=document.createRange(),st=0;r.selectNodeContents(b);r.collapse(false);
+   while((t=w.nextNode())){const L=t.length;if(!st&&k+L>=s0){r.setStart(t,s0-k);st=1}if(st&&k+L>=s1){r.setEnd(t,s1-k);break}k+=L}
+   const sel=getSelection();sel.removeAllRanges();sel.addRange(r)}else{try{b.setSelectionRange(s0,s1)}catch(e){}}
+  sc.forEach(([el,top])=>{if(document.contains(el))el.scrollTop=top})}catch(e){}return out}
+function renderTab(){const A=arguments;return keepFocus(()=>renderTab0.apply(null,A))}
+function renderTab0(){const tx=getTx();const el=$('#tabBody');if(tx&&el){el.innerHTML=tabBody(tx);refreshHead(tx);$('#dPh').innerHTML=phBar(tx);growAll()}}
 const grow=t=>{if(!t||t.tagName!=='TEXTAREA'||!t.dataset.f)return;t.style.height='auto';t.style.height=Math.max(t.scrollHeight+2,64)+'px'};const growAll=()=>setTimeout(()=>document.querySelectorAll('textarea[data-f]').forEach(grow),0);
 function tabBody(tx){if(S.tab==='fmail')setTimeout(fmShowBody,0);if(S.tab==='pchat')setTimeout(()=>{const x=$('#ptmsgs');if(x)x.scrollTop=x.scrollHeight},0);return ({sdocs:sdTab,pchat:ptTab,fmail:fmTab,terms:termsTab,dates:datesTab,checklist:ckTab,notes:notesTab,emails:emTab,summary:sumTab,review:reviewTab,people:peopleTab}[S.tab]||termsTab)(tx)}
 
@@ -3666,7 +3686,8 @@ function mailLblTog(n){let o={};try{o=JSON.parse(localStorage.getItem('tcd_mllbl
 function mailFmRows(kind){const me=prefs().me;if(kind==='assigned'){try{const sn=JSON.parse(localStorage.getItem('tcd_asgseen')||'{}');(S.fmail||[]).filter(x=>!x.del&&!x.done&&x.who===me).forEach(x=>sn[x.thread||x.id]=1);localStorage.setItem('tcd_asgseen',JSON.stringify(sn))}catch(e){}}const L=(S.fmail||[]).filter(x=>!x.del&&(kind==='assigned'?(!x.done&&me&&x.who===me):fmMentionsMe(x).length));const by={};L.forEach(x=>{const k=x.thread||x.id;if(!by[k]||(x.date||0)>(by[k].date||0))by[k]=x});
  const R=Object.values(by).sort((a,b)=>(b.date||0)-(a.date||0));return R.length?R.map(x=>{const t=getTx(x.tx);return `<div class="mlrow" data-act="fm-open" data-tx="${esc(x.tx)}" data-id="${esc(x.id)}"><span class="mlav" style="background:${mailCol(x.from)}">${esc(mailIni(x.from))}</span><div class="mlmain"><div class="mltop"><b>${esc(fmName(x.from))}</b><span class="mut small mlwhen">${mailWhen(x.date)}</span></div><div class="mlsub"><span class="mlsubj">${esc(x.subject||'')}</span></div><div class="mlfoot"><span class="mlok">${esc(t?t.f.address:'')}</span>${kind==='assigned'?`<button class="btn sm" data-mail="fmupl" data-id="${esc(x.id)}">📤 Uploaded</button><button class="btn sm ghost" data-mail="fmdone" data-id="${esc(x.id)}">✓ Done</button>`:''}<span class="mut small">Click to open on the deal</span></div></div></div>`}).join(''):`<p class="mut" style="padding:16px">${kind==='assigned'?'Nothing assigned to you.':'No mentions.'}</p>`}
 document.addEventListener('scroll',e=>{const t=e.target;const M=S.mail;if(!M||S.view!=='mail'||!t||!t.classList)return;if(t.classList.contains('mlrows'))M._srows=t.scrollTop;else if(t.classList.contains('mlside'))M._sside=t.scrollTop;else if(t.id==='mlPane'||t.classList.contains('mlmsgs')||t.classList.contains('mlpane'))M._spane={id:M.sel,y:t.scrollTop,sel:t.id?'#'+t.id:'.'+[...t.classList].find(c=>/^ml(msgs|pane)$/.test(c))}},true);
-function renderMail(){const M=MV();if(!mailOn()){app.innerHTML=top()+`<div class="wrap"><div class="card"><h3 style="margin-top:0">Mail</h3><p>The Mail tab works on app.derrick.club.</p></div></div>`;return}
+function renderMail(){const A=arguments;return keepFocus(()=>renderMail0.apply(null,A))}
+function renderMail0(){const M=MV();if(!mailOn()){app.innerHTML=top()+`<div class="wrap"><div class="card"><h3 style="margin-top:0">Mail</h3><p>The Mail tab works on app.derrick.club.</p></div></div>`;return}
  const ready=window.tcdMail.readReady();
  if(!ready||M.err==='reauth'){app.innerHTML=top()+`<div class="wrap"><div class="card mlconnect"><h2 style="margin-top:0">Your Gmail, inside TC Desk</h2><p>See your inbox with attachments on every line, file conversations onto deals (and keep filing their replies), and leave team notes. TC Desk reads your mail in your browser; nothing is saved unless you file it.</p><button class="btn pri" data-mail="connect">Connect my Gmail</button><p class="mut small">Google will ask you to allow TC Desk to read your Gmail. You'll be asked again about once an hour while you use it.</p></div></div>`;return}
  mailWatch();if(!M.list.length&&!M.loading&&!M._once){M._once=1;setTimeout(mailLoad,0)}
