@@ -263,7 +263,7 @@ function due(dl){if(dl==null)return '';if(dl<0)return `<span class="pill over">$
 function deadlines(t){const out=[];const f=t.f||{};
  if(kindOf(t)==='listing'){if(f.live_date&&['Incomplete','First Look'].includes(f.status))out.push({label:'Go live',date:f.live_date,tx:t});if(f.expiration&&f.status==='Active')out.push({label:'Listing expires',date:f.expiration,tx:t})}
  else (t.cont||[]).forEach(c=>{if(c.waived||c.removed)return;const d=cwatch(t,c);if(d)out.push({label:c.label+(c.fu?' (follow up)':''),date:d,tx:t,k:c.k})});
- (t.checklist||[]).forEach(i=>{if(i.done)return;const d=itemDue(t,i);if(d)out.push({label:i.text,date:d,tx:t,who:i.who})});return out.sort((a,b)=>a.date<b.date?-1:1)}
+ (t.checklist||[]).forEach(i=>{if(i.done||tkWait(t,i))return;const d=itemDue(t,i);if(d)out.push({label:i.text,date:d,tx:t,who:i.who})});return out.sort((a,b)=>a.date<b.date?-1:1)}
 const isOpen=t=>OPEN[kindOf(t)].includes(t.f.status);
 const cdOver=t=>{if(!t||kindOf(t)!=='transaction'||isArchTx(t)||!isOpen(t))return [];return (t.cont||[]).filter(c=>{if(c.waived||c.removed||c.k==='coe')return false;const d=cwatch(t,c);return d&&daysTo(d)<0})};
 const cdToday=t=>{if(!t||kindOf(t)!=='transaction'||isArchTx(t)||!isOpen(t))return [];return (t.cont||[]).filter(c=>{if(c.waived||c.removed||c.na||c.k==='coe')return false;const d=cwatch(t,c);return d&&daysTo(d)===0})};
@@ -815,7 +815,7 @@ function usHolidays(y){const d=(m,day)=>{const x=new Date(y,m,day);if(x.getDay()
  return [[d(0,1),"New Year's Day"],[nth(0,1,3),'MLK Day'],[nth(1,1,3),"Presidents' Day"],[last(4,1),'Memorial Day'],[d(5,19),'Juneteenth'],[d(6,4),'Independence Day'],[nth(8,1,1),'Labor Day'],[nth(9,1,2),'Columbus Day'],[d(10,11),'Veterans Day'],[nth(10,4,4),'Thanksgiving'],[d(11,25),'Christmas']]}
 /* Morning summary: keep a small list of upcoming due items so the server can email it each morning. */
 function digestItems(){const lim=iso(new Date(Date.now()+7*864e5));const out=[];S.tx.filter(x=>kindOf(x)==='transaction'||kindOf(x)==='listing').filter(x=>isOpen(x)&&!isArchTx(x)).forEach(tx=>{const a=tx.f.address||'Untitled';const own=tx.f.owner||'';
-  (tx.checklist||[]).forEach(i=>{if(i.done)return;const d=itemDue(tx,i);if(!d||d>lim)return;out.push({t:i.text||'',a,x:tx.id,d,w:i.who==='*'?'*':(i.who||own),k:'T:'+i.id})});
+  (tx.checklist||[]).forEach(i=>{if(i.done||tkWait(tx,i))return;const d=itemDue(tx,i);if(!d||d>lim)return;out.push({t:i.text||'',a,x:tx.id,d,w:i.who==='*'?'*':(i.who||own),k:'T:'+i.id})});
   (tx.cont||[]).forEach(c=>{if(c.removed||c.waived||c.na)return;const d=cdate(tx,c);if(!d||d>lim)return;out.push({t:c.label||'',a,x:tx.id,d,w:own,c:1,k:'C:'+c.id})})});return out.sort((p,q)=>p.d<q.d?-1:1).slice(0,1500)}
 let _dgLast='';function digestSync(){try{if(!db||window.TCD_WS||!S.loaded||!setGet('digest').on)return;const it=digestItems();const k=JSON.stringify(it);if(k===_dgLast)return;_dgLast=k;setPut('digestdata',{items:it,at:Date.now(),by:myLogin()})}catch(e){console.error('digest',e)}}
 setInterval(digestSync,10*60e3);setTimeout(digestSync,30e3);
@@ -1404,7 +1404,7 @@ function rowsForTx(t,dates){const out=[];const f=t.f||{};const K=kindOf(t);
   if(dates){if(K==='listing'){if(f.live_date&&['Incomplete','First Look'].includes(f.status))out.push({t,key:'L:live',label:'Go live',d:f.live_date,b:tkBucket(0,f.live_date),cd:1,ro:1});
      if(f.expiration&&f.status==='Active')out.push({t,key:'L:exp',label:'Listing expires',d:f.expiration,b:tkBucket(0,f.expiration),cd:1,ro:1})}
    else (t.cont||[]).forEach(c=>{if(c.waived)return;const d=cwatch(t,c);if(!d)return;const done=!!c.removed;out.push({t,key:'C:'+c.id,label:c.label,d,b:tkBucket(done,d),cd:1,done})})}
-  (t.checklist||[]).forEach(i=>{const d=i.done?(i.doneAt||''):itemDue(t,i);out.push({t,i,key:'T:'+i.id,label:i.text,d,b:tkBucket(i.done,d),done:!!i.done,who:i.who||'',par:i.par?((t.checklist.find(x=>x.id===i.par)||{}).text||''):''})});return out}
+  (t.checklist||[]).forEach(i=>{if(tkWait(t,i))return;const d=i.done?(i.doneAt||''):itemDue(t,i);out.push({t,i,key:'T:'+i.id,label:i.text,d,b:tkBucket(i.done,d),done:!!i.done,who:i.who||'',par:i.par?((t.checklist.find(x=>x.id===i.par)||{}).text||''):''})});return out}
 function tkAll(){const K=S.tk.kind;return [].concat(...S.tx.filter(t=>kindOf(t)===K&&!t.vault&&t.f.status!=='Archived'&&(S.tk.closed||isOpen(t))).map(t=>rowsForTx(t,S.tk.dates||S.tk.onlyCd))).filter(r=>!S.tk.onlyCd||!r.i).filter(r=>r.b!=='done'||!r.i||(r.d&&daysTo(r.d)>=-30))}
 const BCOLS=[['up','Upcoming'],['todo','To do'],['over','Overdue'],['done','Complete']];const bcol=b=>b==='today'?'todo':b==='over'?'over':b==='done'?'done':'up';
 const ini=n=>String(n||'').split(/\s+/).map(w=>w[0]||'').join('').slice(0,2).toUpperCase();
@@ -1617,7 +1617,7 @@ function checks(tx){const f=tx.f,L=kindOf(tx)==='listing',out=[];const add=(lvl,
  if(f.doc_email&&!emailOk(f.doc_email))add('bad',`Compliance email "${f.doc_email}" doesn't look valid`,'terms','doc_email');
  if(!f.phase)add('warn','Phase is Not Specified');
  if(!tx.checklist.length)add('warn','No checklist imported yet','checklist');
- const od=isOpen(tx)?tx.checklist.filter(i=>!i.done&&itemDue(tx,i)&&daysTo(itemDue(tx,i))<0):[];if(od.length)add('bad',`${od.length} overdue task${od.length>1?'s':''}: ${od.slice(0,3).map(i=>i.text).join('; ')}${od.length>3?'…':''}`,'checklist');
+ const od=isOpen(tx)?tx.checklist.filter(i=>!i.done&&!tkWait(tx,i)&&itemDue(tx,i)&&daysTo(itemDue(tx,i))<0):[];if(od.length)add('bad',`${od.length} overdue task${od.length>1?'s':''}: ${od.slice(0,3).map(i=>i.text).join('; ')}${od.length>3?'…':''}`,'checklist');
  return out}
 function reviewTab(tx){const c=checks(tx);const bad=c.filter(x=>x.lvl==='bad'),warn=c.filter(x=>x.lvl==='warn');const k=kindOf(tx);const list=reviewList(k);const rv=tx.rv||{};const doneN=list.filter(t=>rv[t]).length;
  const item=x=>`<div class="rv ${x.lvl}"><span class="rvi">${x.lvl==='bad'?'✕':'!'}</span><span>${esc(x.msg)}</span>${x.tab?`<button class="linkbtn small" data-act="rv-fix" data-tab="${x.tab}" data-field="${esc(x.field||'')}">Fix</button>`:''}</div>`;
@@ -1951,7 +1951,9 @@ async function sumPdfBlob(tx,o={}){if(typeof html2canvas==='undefined'||!window.
 const tkfDefault=()=>({pub:true,priv:true,only:'',st:{done:true,over:true,today:true,up:true,none:true}});
 // A person's tasks include ones assigned to them, to All users, and to Anyone.
 const whoFits=(who,f)=>!f||who===f||who==='*'||!who;
-function tkPass(tx,i){const F=S.tkf;if(S.ckQ&&S.ckQ.trim()&&!String((i.text||'')+' '+(i.note||'')).toLowerCase().includes(S.ckQ.trim().toLowerCase()))return false;if(i.pub===false?!F.priv:!F.pub)return false;if(F.only==='ms'&&!i.ms)return false;if(F.only==='key'&&!i.key)return false;if(F.only==='bm'&&!i.bm)return false;
+/* a task set to start After another task stays out of sight until that task is checked off */
+function tkWait(tx,i){if(!i||i.done||!i.drv||!String(i.drv).startsWith('T:'))return false;const p=((tx&&tx.checklist)||[]).find(x=>x.id===i.drv.slice(2));return !!p&&!p.done}
+function tkPass(tx,i){const F=S.tkf;if(S.ckQ&&S.ckQ.trim()&&!String((i.text||'')+' '+(i.note||'')).toLowerCase().includes(S.ckQ.trim().toLowerCase()))return false;if(tkWait(tx,i)&&!(S.ckQ&&S.ckQ.trim()))return false;if(i.pub===false?!F.priv:!F.pub)return false;if(F.only==='ms'&&!i.ms)return false;if(F.only==='key'&&!i.key)return false;if(F.only==='bm'&&!i.bm)return false;
  if(i.done)return F.st.done;const d=itemDue(tx,i);if(!d)return F.st.none;const n=daysTo(d);return n<0?F.st.over:n===0?F.st.today:F.st.up}
 function tkFilterBar(){const F=S.tkf;const c=(on,act,v,l)=>`<button class="fchip sm ${on?'on':''}" data-act="${act}" data-v="${v}">${l}</button>`;
  return `<div class="tkfb">${c(F.pub,'tkf','pub','Public')}${c(F.priv,'tkf','priv','Private')}<span class="sep"></span>${c(F.only==='ms','tkonly','ms','★ Milestones')}${c(F.only==='key','tkonly','key','🔑 Key')}${c(F.only==='bm','tkonly','bm','🔖 Bookmarked')}<span class="sep"></span>${c(F.st.over,'tkst','over','Overdue')}${c(F.st.today,'tkst','today','Due today')}${c(F.st.up,'tkst','up','Upcoming')}${c(F.st.none,'tkst','none','No date')}${c(F.st.done,'tkst','done','Completed')}</div>`}
