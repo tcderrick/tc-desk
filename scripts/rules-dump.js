@@ -1,13 +1,24 @@
-// Debug dump: how big each synced list is (docs and bytes), and which fields take the room in File email records.
+// Debug dump: DocuSign envelopes that were also added to "Waiting on the other side" (reminders to the other side).
 const admin = require('../functions/node_modules/firebase-admin');
 admin.initializeApp({ projectId: 'tc-desk' });
 const db = admin.firestore();
+const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 (async () => {
-  for (const c of ['transactions', 'archive', 'fmail', 'chat', 'outbox', 'contacts', 'mailnote', 'mailfu', 'tomb']) {
-    const s = await db.collection(c).get(); let bytes = 0; const fld = {};
-    s.docs.forEach(d => { const o = d.data(); const j = JSON.stringify(o); bytes += j.length; if (c === 'fmail') { const v = o.__json ? JSON.parse(o.__json) : o; Object.keys(v).forEach(k => { fld[k] = (fld[k] || 0) + (JSON.stringify(v[k] === undefined ? null : v[k]) || '').length; }); } });
-    console.log(c, 'docs', s.size, 'MB', (bytes / 1e6).toFixed(2));
-    if (c === 'fmail') console.log('  fmail fields (MB):', Object.entries(fld).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => k + ' ' + (v / 1e6).toFixed(2)).join(', '));
+  let n = 0;
+  for (const c of ['transactions', 'archive']) {
+    const s = await db.collection(c).get();
+    s.docs.forEach(d => {
+      const t = dec(d.data()); if (!t || t.del) return;
+      const ds = (t.dsign || []).filter(x => x.st === 'sent');
+      const oth = (t.sdocs || []).filter(x => x.side === 'oth');
+      oth.forEach(o => {
+        const m = ds.find(x => norm(x.name) === norm(o.name));
+        if (!m) return; n++;
+        console.log([c, t.id, (t.f && t.f.address || '').split(',')[0], t.kind || '', (t.f && t.f.status) || '', 'doc=' + o.name, 'id=' + o.id, 'added=' + (o.sent || ''), 'dsSent=' + (m.sentOn || ''), 'done=' + !!o.done, 'reminded=' + ((o.rem || o.reminded || o.nrem || 0) ? JSON.stringify(o.rem || o.reminded || o.nrem) : '0'), 'keys=' + Object.keys(o).join('/')].join(' | '));
+      });
+    });
   }
+  console.log('total', n);
   process.exit(0);
 })().catch(e => { console.error('ERR', e.message); process.exit(1); });
