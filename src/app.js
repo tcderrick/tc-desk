@@ -196,9 +196,9 @@ const LSBASE={LIST:'list_date',FIRST:'first_look',LIVE:'live_date',EXP:'expirati
 const ctgDef=c=>['insp','ins','appr','loan'].includes(c.k)||/contingenc/i.test(c.label||'');
 const isContg=c=>{if(!c||c.k==='coe')return false;if(typeof c.ctg==='boolean')return c.ctg;const r=contTpl().find(x=>(x.k&&x.k===c.k)||String(x.label||'').toLowerCase()===String(c.label||'').toLowerCase());if(r&&typeof r.ctg==='boolean')return r.ctg;return ctgDef(c)};
 // "All contingencies removed": once every contingency is removed or waived, the day the last one was removed; until then, the latest contingency deadline.
-function contAllDate(tx){const L=(tx.cont||[]).filter(isContg);if(!L.length)return '';const live=L.filter(c=>!c.waived&&!c.na);const open=live.filter(c=>!c.removed);if(!open.length){const ds=live.map(c=>c.doneOn||'').filter(Boolean).sort();return ds.length?ds[ds.length-1]:today()}const ds=open.map(c=>cdate(tx,c)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:''}
-function baseDate(tx,code){if(code==='ACC')return day0(tx);if(code==='CONT')return contAllDate(tx);if(LSBASE[code])return tx.f[LSBASE[code]]||'';const c=(tx.cont||[]).find(x=>x.k&&x.k.toUpperCase()===code);if(!c)return '';if(c.removed&&!c.waived&&!c.na&&c.doneOn)return String(c.doneOn).slice(0,10);return cdate(tx,c)}
-function linkCont(tx,i){if(!i.ms||!i.drv||(parseInt(i.days,10)||0)!==0)return;const c=(tx.cont||[]).find(x=>x.k&&x.k.toUpperCase()===i.drv);if(c)c.removed=!!i.done}
+function contAllDate(tx){const L=(tx.cont||[]).filter(isContg);if(!L.length)return '';const live=L.filter(c=>!c.waived&&!c.na);const open=live.filter(c=>!c.removed);if(!open.length){const ds=live.map(c=>c.doneOn||'').filter(Boolean).sort();return ds.length?ds[ds.length-1]:today()}const ds=open.map(c=>c.fu?String(c.fu).slice(0,10):cdate(tx,c)).filter(Boolean).sort();return ds.length?ds[ds.length-1]:''}
+function baseDate(tx,code){if(code==='ACC')return day0(tx);if(code==='CONT')return contAllDate(tx);if(LSBASE[code])return tx.f[LSBASE[code]]||'';const c=String(code).startsWith('C:')?(tx.cont||[]).find(x=>x.id===String(code).slice(2)):(tx.cont||[]).find(x=>x.k&&x.k.toUpperCase()===code);if(!c)return '';if(c.removed&&!c.waived&&!c.na&&c.doneOn)return String(c.doneOn).slice(0,10);if(!c.removed&&c.fu)return String(c.fu).slice(0,10);return cdate(tx,c)}
+function linkCont(tx,i){if(!i.ms||!i.drv||(parseInt(i.days,10)||0)!==0)return;const c=String(i.drv).startsWith('C:')?(tx.cont||[]).find(x=>x.id===i.drv.slice(2)):(tx.cont||[]).find(x=>x.k&&x.k.toUpperCase()===i.drv);if(c)c.removed=!!i.done}
 function itemDue(tx,i,dep=0){if(!i.drv||i.drv==='DATE')return i.due||'';let base='';
  if(i.drv.startsWith('T:')){const t=tx.checklist.find(x=>x.id===i.drv.slice(2));base=t?(t.done?(t.doneAt||''):(dep<8?itemDue(tx,t,dep+1):'')):''}else base=baseDate(tx,i.drv);
  const d=pd(base);const n=parseInt(i.days||0,10)||0;if(!d)return '';const r=i.biz?addBD(d,n):addD(d,n);
@@ -596,7 +596,7 @@ function datesTab(tx){let rows=tx.cont.filter(c=>c.k!=='coe');const bydate=cdSor
 
 /* tasks */
 function drvOpts(tx,i){const L=kindOf(tx)==='listing';
- const base=L?[['LIST','Start date'],['FIRST','First look'],['LIVE','Live date'],['EXP','Expiration'],['PHOTOS','Photos date']]:[['ACC','Acceptance (MA)']].concat((tx.cont||[]).filter(c=>c.k).map(c=>[c.k.toUpperCase(),c.label])).concat([['CONT','All contingencies removed']]);
+ const base=L?[['LIST','Start date'],['FIRST','First look'],['LIVE','Live date'],['EXP','Expiration'],['PHOTOS','Photos date']]:[['ACC','Acceptance (MA)']].concat((tx.cont||[]).filter(c=>c.label||c.k).map(c=>[c.k?c.k.toUpperCase():'C:'+c.id,c.label||c.k])).concat([['CONT','All contingencies removed']]);
  const o=base.concat([['DATE','Specific date']]).map(([v,l])=>`<option value="${v}" ${i.drv===v?'selected':''}>${esc(l)}</option>`).join('');
  const t=tx.checklist.filter(x=>x.id!==i.id).map(x=>`<option value="T:${x.id}" ${i.drv==='T:'+x.id?'selected':''}>After: ${esc(x.text.slice(0,42))}</option>`).join('');
  return o+(t?`<optgroup label="When another task is done">${t}</optgroup>`:'')}
