@@ -3649,17 +3649,17 @@ function mailDoneSweep(){const M=MV();if(!M||!M.list||(M.view!=='inbox'&&M.view!
  const old=myMailPref().old===false?null:(M.labels||[]).find(l=>l.name.toLowerCase()==='..old');
  out.forEach(({th,tx})=>{const add=[];if(old&&!th.labels.includes(old.id))add.push(old.id);const t=getTx(tx);const pl=t&&myAutoLbl()&&mlLabelOf(t);if(pl&&!th.labels.includes(pl.id))add.push(pl.id);
   th.labels=th.labels.filter(x=>x!=='INBOX').concat(add);th.inbox=false;mailAct(th.id,'mod',{add,rm:['INBOX'],addNames:[]})});
- const gone=new Set(out.map(o=>o.th.id));M.list=M.list.filter(id=>!gone.has(id));if(gone.has(M.sel))M.sel='';renderMail();
+ const gone=new Set(out.map(o=>o.th.id));M.list=M.list.filter(id=>!gone.has(id));const wasSel=gone.has(M.sel);if(wasSel){M.sel='';renderMail()}else mailRowsPatch([],[...gone]);
  toast(out.length===1?'"'+String(out[0].th.subject||'An email').slice(0,60)+'" '+(out[0].why&&out[0].why!=='done'?'was assigned '+out[0].why:'was marked done in File email')+', so it left your inbox':out.length+' emails done or assigned to someone else left your inbox')}
 /* Filed conversations get your property label without opening them (once each; take it off and it stays off) */
-function mailLabelSweep(){const M=MV();if(!M||!M.list||!M.labels)return;if(!myAutoLbl())return;
+function mailLabelSweep(){const M=MV();if(!M||!M.list||!M.labels)return;if(!myAutoLbl())return;const changed=[];
  let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mllbl')||'{}')}catch(e){}let n=0,ch=0;
  for(const id of M.list){if(n>=8)break;const th=M.th[id];if(!th||th.synth||String(id).startsWith('fm:')||!Array.isArray(th.labels)||seen[id])continue;
   const t=mailFiledTx(th);if(!t)continue;const pl=mlLabelOf(t);seen[id]=1;ch=1;
-  if(pl){if(th.labels.includes(pl.id))continue;th.labels=th.labels.concat(pl.id);(th.msgs||[]).forEach(m=>{if(m.labels&&!m.labels.includes(pl.id))m.labels.push(pl.id)});mailAct(id,'mod',{add:[pl.id],rm:[],addNames:[]});n++}
+  if(pl){if(th.labels.includes(pl.id))continue;changed.push(id);th.labels=th.labels.concat(pl.id);(th.msgs||[]).forEach(m=>{if(m.labels&&!m.labels.includes(pl.id))m.labels.push(pl.id)});mailAct(id,'mod',{add:[pl.id],rm:[],addNames:[]});n++}
   else{const nm=mailPropLabel(t);if(!nm)continue;mailAct(id,'mod',{add:[],rm:[],addNames:[nm]});n++;setTimeout(()=>{try{mlReloadLabels&&mlReloadLabels()}catch(e){}},3000)}}
  if(ch){try{const ks=Object.keys(seen);if(ks.length>2000)ks.slice(0,ks.length-2000).forEach(k=>delete seen[k]);localStorage.setItem('tcd_mllbl',JSON.stringify(seen))}catch(e){}}
- if(n)try{renderMail()}catch(e){}}
+ if(n)try{mailRowsPatch(changed)}catch(e){renderMail()}}
 setInterval(()=>{try{if(S.view==='mail'&&!document.hidden){mailDoneSweep();mailLabelSweep();mlSummaryFix()}}catch(e){}},5000);
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}
@@ -3738,7 +3738,15 @@ document.addEventListener('beforeinput',e=>{const sl=getSelection();if(!sl.range
  if(it==='insertText'&&inChip&&e.data!=null){const len=(n.nodeType===3?n.length:n.textContent.length);const atEnd=o>=len&&(!n.nextSibling),atStart=o===0&&(!n.previousSibling);if(atEnd||atStart){e.preventDefault();put(inChip,atEnd,e.data)}return}
  if(it==='deleteContentBackward'||it==='deleteContentForward'){let chip=inChip;if(!chip){if(it==='deleteContentBackward'){if(n.nodeType===3&&o===0)chip=chipOf(n.previousSibling);else if(n.nodeType===1)chip=chipOf(n.childNodes[o-1])}else{if(n.nodeType===3&&o===n.length)chip=chipOf(n.nextSibling);else if(n.nodeType===1)chip=chipOf(n.childNodes[o])}}
   if(chip){e.preventDefault();const r=document.createRange();const nx=chip.nextSibling;chip.remove();if(nx){r.setStart(nx,0)}else{r.selectNodeContents(host);r.collapse(false)}sl.removeAllRanges();sl.addRange(r);host.dispatchEvent(new Event('input',{bubbles:true}))}}},true);
-function renderMail(){const A=arguments;return keepFocus(()=>renderMail0.apply(null,A))}
+function mailScrollSnap(){const M=MV();const b=document.querySelector('.mlrows'),sd=document.querySelector('.mlside'),pn=document.querySelector('#mlPane');if(!b)return null;const top=b.getBoundingClientRect().top;let id=null,off=0;
+ for(const r of b.querySelectorAll('.mlrow[data-id]')){const rt=r.getBoundingClientRect();if(rt.bottom>top+2){id=r.dataset.id;off=rt.top-top;break}}return {v:M.view+'|'+M.q,st:b.scrollTop,id,off,ss:sd?sd.scrollTop:0,ps:pn?pn.scrollTop:0,sel:M.sel}}
+function mailScrollBack(k){if(!k)return;const M=MV();if(k.v!==M.view+'|'+M.q)return;const b=document.querySelector('.mlrows');if(b){let done=false;if(k.id&&k.st>0){const r=b.querySelector(`.mlrow[data-id="${CSS.escape(k.id)}"]`);if(r){b.scrollTop=b.scrollTop+(r.getBoundingClientRect().top-b.getBoundingClientRect().top)-k.off;done=true}}if(!done)b.scrollTop=k.st}
+ const sd=document.querySelector('.mlside');if(sd)sd.scrollTop=k.ss;const pn=document.querySelector('#mlPane');if(pn&&k.sel===M.sel)pn.scrollTop=k.ps}
+function renderMail(){const A=arguments;const k=mailScrollSnap();return keepFocus(()=>{const out=renderMail0.apply(null,A);try{mailScrollBack(k)}catch(e){}return out})}
+/* change only the rows that changed, instead of redrawing the whole Email tab */
+function mailRowsPatch(ids,gone){const M=MV();let need=false;(gone||[]).forEach(id=>{const r=document.querySelector(`.mlrow[data-id="${CSS.escape(id)}"]`);if(r)r.remove();if(M.sel===id)need=true});
+ (ids||[]).forEach(id=>{const r=document.querySelector(`.mlrow[data-id="${CSS.escape(id)}"]`);const th=M.th[id];if(!r||!th){need=true;return}const d=document.createElement('div');d.innerHTML=mailRow(th);const n=d.firstElementChild;if(n)r.replaceWith(n)});
+ if(need)renderMail();else try{mailSideRedraw()}catch(e){}}
 function renderMail0(){const M=MV();if(M.wide==null){try{M.wide=localStorage.getItem('tcd_mlwide')==='1'}catch(e){M.wide=false}}if(!mailOn()){app.innerHTML=top()+`<div class="wrap"><div class="card"><h3 style="margin-top:0">Mail</h3><p>The Mail tab works on app.derrick.club.</p></div></div>`;return}
  const ready=window.tcdMail.readReady();
  if(!ready||M.err==='reauth'){app.innerHTML=top()+`<div class="wrap"><div class="card mlconnect"><h2 style="margin-top:0">Your Gmail, inside TC Desk</h2><p>See your inbox with attachments on every line, file conversations onto deals (and keep filing their replies), and leave team notes. TC Desk reads your mail in your browser; nothing is saved unless you file it.</p><button class="btn pri" data-mail="connect">Connect my Gmail</button><p class="mut small">Google will ask you to allow TC Desk to read your Gmail. You'll be asked again about once an hour while you use it.</p></div></div>`;return}
@@ -3795,7 +3803,7 @@ function mailEnsureRule(th){try{const M=MV();if(!th||th.synth||String(th.id).sta
  const idx=mailMidIdx();if(!th.msgs.some(m=>!(m.labels||[]).includes('DRAFT')&&!idx.get(String(m.msgid||'').trim())))return;M._er[th.id]=1;mailFile(th.id,t.id,true,true)}catch(e){console.warn('ensure rule',e)}}
 function mailFile(thid,txId,auto,quiet){const M=MV();const th=M.th[thid];const t=getTx(txId);if(!th||!t)return;const id=uid();
  const sender=mailAddrs(th.first.from)[0];if(sender){const p=prefs();p.mailLearn=Object.assign({},p.mailLearn||{},{[sender]:txId});const ks=Object.keys(p.mailLearn);if(ks.length>400)ks.slice(0,ks.length-400).forEach(k=>delete p.mailLearn[k]);saveLS();try{syncPrefs()}catch(e){}}
- M.filedNow=Object.assign({},M.filedNow,{[thid]:txId});if(S.view==='mail')renderMail();if(!quiet)toast('Filing to '+(t.f.address||'the deal')+'…');
+ M.filedNow=Object.assign({},M.filedNow,{[thid]:txId});if(S.view==='mail'){if(quiet&&M.sel!==thid)mailRowsPatch([thid]);else renderMail()}if(!quiet)toast('Filing to '+(t.f.address||'the deal')+'…');
  const lbl=mailPropLabel(t);if(lbl&&!mailMyLbl(t))mailSetMyLbl(t,lbl);
  db.collection('mailfile').doc(id).set({login:mailMe(),thread:thid,msg:th.last.id,tx:txId,auto:!!auto,by:me(),subject:th.subject,label:lbl||'',at:Date.now()}).then(()=>{let un=()=>{};un=db.collection('mailfile').doc(id).onSnapshot(sn=>{const d=sn.data();if(d&&d.done){un();if(d.err){toast('Could not file it: '+d.err);delete M.filedNow[thid];if(S.view==='mail')renderMail()}else if(!quiet)toast('Filed '+(d.n||0)+' email'+(d.n===1?'':'s')+' to '+(t.f.address||'the deal'))}},()=>{})}).catch(e=>{toast('Could not file it: '+(e.message||e));delete M.filedNow[thid];if(S.view==='mail')renderMail()});
  // notes written before filing move onto the deal with it
