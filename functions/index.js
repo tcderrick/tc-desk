@@ -286,7 +286,9 @@ async function gmLabelId(tok, name, box) {
   if (!lb) {
     // make the parent first so Gmail shows the new label nested under it
     if (name.includes('/')) await gmLabelId(tok, name.slice(0, name.lastIndexOf('/')), box);
-    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }) });
+    const pf = name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : ''; let color = null;
+    if (pf) { const c = {}; (L.labels || []).forEach(x => { const i = x.name.lastIndexOf('/'); if (i > 0 && x.name.slice(0, i) === pf && x.color && x.color.backgroundColor) { const k = x.color.backgroundColor + '|' + (x.color.textColor || '#ffffff'); c[k] = (c[k] || 0) + 1; } }); const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (k) { const [bg, fg] = k.split('|'); color = { backgroundColor: bg, textColor: fg }; } }
+    const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { method: 'POST', headers: H, body: JSON.stringify(Object.assign({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, color ? { color } : {})) });
     lb = await r.json(); if (!r.ok) throw new Error((lb.error || {}).message || 'Could not create the label ' + name);
   }
   const st2 = (await ref.get()).data() || {}; await ref.set({ names: Object.assign({}, st2.names || {}, { [ck]: lb.id }) }, { merge: true });
@@ -965,10 +967,16 @@ async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
   const L = await gmLabels(tok, login); const pref = await mailPref(login);
   const PAST = /(^|[\/\s._-])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([\/\s._-]|$)/i; // folders for finished deals are never where new labels go
-  const cnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i > 0 && !PAST.test(l.name.slice(0, i)) && /(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[l.name.slice(0, i)] = (cnt[l.name.slice(0, i)] || 0) + 1; });
+  const LST = /listing/i;
+  const cnt = {}, lcnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i <= 0) return; const fo = l.name.slice(0, i); if (PAST.test(fo)) return; if (LST.test(fo)) { lcnt[fo] = (lcnt[fo] || 0) + 1; return; } if (/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[fo] = (cnt[fo] || 0) + 1; });
   const mine = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || '';
-  const parent = String(pref.parent || '').trim().replace(/\/+$/, '') || mine || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
+  const tparent = String(pref.parent || '').trim().replace(/\/+$/, '') || mine || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
+  const lparent = String(pref.lparent || '').trim().replace(/\/+$/, '') || Object.keys(lcnt).sort((x, y) => lcnt[y] - lcnt[x])[0] || ((L.find(l => !l.name.includes('/') && LST.test(l.name) && !PAST.test(l.name)) || {}).name || '');
   const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
+  // a listing keeps its label in the listing folder until the client side links it to a transaction (then its own label points at the transaction folder)
+  const isList = tx && tx.kind === 'listing' && lparent && lparent !== tparent;
+  const ownPick = String((f.gmail_labels || {})[login] || '').trim();
+  const parent = isList && !(ownPick && par(ownPick) === tparent) ? lparent : tparent;
   // the label this person picked for the deal, as long as it sits in their own folder
   const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && (!parent || !par(own) || par(own) === parent)) return own;
   const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return own || '';
@@ -976,6 +984,12 @@ async function ownLabel(tok, login, tx, parentCfg) {
   const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
   const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
   const inMine = hits.find(l => parent && par(l.name) === parent); if (inMine) return inMine.name;
+  // a transaction whose only label is still in the listing folder: move it over and give it the transaction folder's color
+  if (!isList && lparent && parent && lparent !== parent) { const old = hits.find(l => par(l.name) === lparent);
+    if (old) { try { const nm = parent + '/' + old.name.split('/').pop(); const c = {}; L.forEach(x => { if (par(x.name) === parent && x.color && x.color.backgroundColor) { const k = x.color.backgroundColor + '|' + (x.color.textColor || '#ffffff'); c[k] = (c[k] || 0) + 1; } }); const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+      const body = { name: nm }; if (k) { const [bg, fg] = k.split('|'); body.color = { backgroundColor: bg, textColor: fg }; }
+      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels/' + encodeURIComponent(old.id), { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) { delete _lblC[login]; const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; Object.keys(map).forEach(x => { if (x.startsWith(login + '|')) delete map[x]; }); await ref.set({ names: map }, { merge: false }).catch(() => {}); return nm; } } catch (e) { console.warn('label move', e.message); } } }
   if (!parent) { const nested = hits.find(l => l.name.includes('/')); if (nested) return nested.name; if (hits[0]) return hits[0].name; }
   const nm = svLblFmt(a); return parent ? parent + '/' + nm : nm;
 }

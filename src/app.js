@@ -1978,7 +1978,9 @@ function settingsEd(){const p=prefs();const opt=k=>TABS[k].map(([v,l])=>`<option
  return `<div class="card" style="max-width:640px;margin-bottom:14px"><div class="row between"><h3 style="margin:0">Deal tab order</h3><button class="btn sm ghost" data-tabmv="reset">Reset</button></div><p class="hint">The order of the tabs when you open a deal. Just for you, on all your devices.</p><div class="cform"><div><b class="small">Transactions</b>${tord('transaction')}</div><div><b class="small">Listings</b>${tord('listing')}</div></div></div>
  <div class="card" style="max-width:640px;margin-bottom:14px"><h3 style="margin-top:0">My email</h3><p class="hint" style="margin-top:0">Just for your own Gmail. Each teammate sets their own.</p>${(()=>{const p=myMailPref();const det=(()=>{try{return mlDetectParent()}catch(e){return ''}})();return `
  <label class="row" style="gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" data-mailpref="auto" ${myAutoLbl()?'checked':''} style="width:auto;margin-top:3px"><span>Add my property label to emails filed to a deal<br><span class="hint">Your own label for each deal, like "Main 123 St". Turn off and TC Desk never adds property labels in your Gmail.</span></span></label>
- <label class="f" style="margin:0 0 10px 26px">My property labels go in<input data-mailpref="parent" value="${esc(p.parent||'')}" placeholder="${esc(det?det+' (found in your labels)':'..Property Files')}"></label>
+ <label class="f" style="margin:0 0 10px 26px">My transaction labels go in<input data-mailpref="parent" value="${esc(p.parent||'')}" placeholder="${esc(det?det+' (found in your labels)':'..Property Files')}"></label>
+ <label class="f" style="margin:0 0 4px 26px">My listing labels go in<input data-mailpref="lparent" value="${esc(p.lparent||'')}" placeholder="${esc((()=>{try{const d=mlDetectListParent();return d?d+' (found in your labels)':'.Listing Files'}catch(e){return '.Listing Files'}})())}"></label>
+ <p class="hint" style="margin:0 0 10px 26px">Listings get a label here. When a listing becomes a transaction, TC Desk moves its label to your transaction folder and gives it that folder's color.</p>
  <label class="row" style="gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" data-mailpref="old" ${p.old!==false?'checked':''} style="width:auto;margin-top:3px"><span>Add ..Old when I mark an email Done<br><span class="hint">Done always takes it out of your inbox.</span></span></label>`})()}
  <label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" data-mailkeep ${((setGet('mailkeep')||{})[String(myLogin()||'').toLowerCase()])?'checked':''} style="width:auto;margin-top:3px"><span>Keep emails in my inbox when a teammate marks them done or assigns them to someone else<br><span class="hint">Normally TC Desk takes those out of everyone's inbox but the assignee's. Turn this on to keep seeing them, for example as a manager.</span></span></label></div>
  ${(()=>{try{return window.TCD_HOSTED?oooCard():''}catch(e){return ''}})()}
@@ -3655,12 +3657,12 @@ function mailDoneSweep(){const M=MV();if(!M||!M.list||(M.view!=='inbox'&&M.view!
 function mailLabelSweep(){const M=MV();if(!M||!M.list||!M.labels)return;if(!myAutoLbl())return;const changed=[];
  let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mllbl')||'{}')}catch(e){}let n=0,ch=0;
  for(const id of M.list){if(n>=8)break;const th=M.th[id];if(!th||th.synth||String(id).startsWith('fm:')||!Array.isArray(th.labels)||seen[id])continue;
-  const t=mailFiledTx(th);if(!t)continue;const pl=mlLabelOf(t);seen[id]=1;ch=1;
+  const t=mailFiledTx(th);if(!t)continue;if(mlNeedsPromote(t)){mlPromote(t);continue}const pl=mlLabelOf(t);seen[id]=1;ch=1;
   if(pl){if(th.labels.includes(pl.id))continue;changed.push(id);th.labels=th.labels.concat(pl.id);(th.msgs||[]).forEach(m=>{if(m.labels&&!m.labels.includes(pl.id))m.labels.push(pl.id)});mailAct(id,'mod',{add:[pl.id],rm:[],addNames:[]});n++}
   else{const nm=mailPropLabel(t);if(!nm)continue;mailAct(id,'mod',{add:[],rm:[],addNames:[nm]});n++;setTimeout(()=>{try{mlReloadLabels&&mlReloadLabels()}catch(e){}},3000)}}
  if(ch){try{const ks=Object.keys(seen);if(ks.length>2000)ks.slice(0,ks.length-2000).forEach(k=>delete seen[k]);localStorage.setItem('tcd_mllbl',JSON.stringify(seen))}catch(e){}}
  if(n)try{mailRowsPatch(changed)}catch(e){renderMail()}}
-setInterval(()=>{try{if(S.view==='mail'&&!document.hidden){mailDoneSweep();mailLabelSweep();mlSummaryFix()}}catch(e){}},5000);
+setInterval(()=>{try{if(S.view==='mail'&&!document.hidden){mailDoneSweep();mlPromoteSweep();mailLabelSweep();mlSummaryFix()}}catch(e){}},5000);
 function mailSideRedraw(){const s=document.querySelector('.mlside');if(!s||S.view!=='mail')return;const st=s.scrollTop;s.outerHTML=mailNav();const n=document.querySelector('.mlside');if(n)n.scrollTop=st}
 function mailAutoFile(){const M=MV();if(prefs().mailAuto===false||!['inbox','needs'].includes(M.view))return;let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mlauto')||'{}')}catch(e){}
  const L=M.list.map(id=>M.th[id]).filter(t=>t&&!seen[t.id]&&!mailFiledTx(t)&&(mailSuggest(t)||{}).sure);if(!L.length)return;
@@ -3828,7 +3830,7 @@ function mlFind(t){const M=MV();const a=String(t.f.address||'').split(',')[0].tr
  const words=calStreet(a).toLowerCase().split(' ').slice(1).map(w=>w.replace(/[^\w]/g,'')).filter(w=>w.length>2&&!ML_SFX.has(w)&&!ML_LEAD.has(w)&&!ML_ART.has(w)&&!/^(unit|apt|ste|suite)$/.test(w)).sort((x,y)=>y.length-x.length);
  if(!words.length)return null;const tok=seg=>seg.toLowerCase().split(/[\s\-_.]+/);
  return (M.labels||[]).find(l=>{const W=tok(l.name.split('/').pop());return W.includes(num)&&W.includes(words[0])})||null}
-function mlLabelOf(t){const M=MV();let mine=mailMyLbl(t);const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};const P=(()=>{try{return mlParent()}catch(e){return ''}})();if(mine&&P&&par(mine)&&par(mine)!==P)mine='';
+function mlLabelOf(t){const M=MV();let mine=mailMyLbl(t);const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};const P=(()=>{try{return mlParentFor(t)}catch(e){return ''}})();if(mine&&P&&par(mine)&&par(mine)!==P)mine='';
  const hit=mine&&(M.labels||[]).find(l=>l.name.toLowerCase()===mine.toLowerCase());if(hit)return hit;const f=mlFind(t);if(f&&P&&par(f.name)&&par(f.name)!==P){const keep=M.labels;let alt=null;try{M.labels=keep.filter(l=>par(l.name)===P);alt=mlFind(t)}finally{M.labels=keep}return alt||null}return f}
 /* Gmail search for mail about the deal: "123 Main" catches 123 Main St and 123 Main Street */
 function mlQuery(t){const a=String(t.f.address||'').split(',')[0].trim();const T=a.split(/\s+/);const num=T[0];const u=T.findIndex((w,i)=>i>1&&/^(#|unit|apt|ste|suite)/i.test(w));const body=u>0?T.slice(1,u):T.slice(1);
@@ -3839,7 +3841,25 @@ const myMailKey=()=>String(myLogin()||'').toLowerCase();
 const myMailPref=()=>{const v=(setGet('mailprefs')||{})[myMailKey()];return v&&typeof v==='object'?v:{}};
 const myAutoLbl=()=>{const p=myMailPref();return p.auto!=null?p.auto!==false:(setGet('sending')||{}).fmDoneProp!==false};
 const ML_PAST=/(^|[\/\s._-])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([\/\s._-]|$)/i;
-function mlDetectParent(){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&!ML_PAST.test(l.name.slice(0,i))&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i+1)))c[l.name.slice(0,i)]=(c[l.name.slice(0,i)]||0)+1});return Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||((M.labels||[]).some(l=>l.name==='..Property Files')?'..Property Files':'')}
+function mlDetectParent(){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&!ML_PAST.test(l.name.slice(0,i))&&!ML_LST.test(l.name.slice(0,i))&&/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i+1)))c[l.name.slice(0,i)]=(c[l.name.slice(0,i)]||0)+1});return Object.keys(c).sort((x,y)=>c[y]-c[x])[0]||((M.labels||[]).some(l=>l.name==='..Property Files')?'..Property Files':'')}
+const ML_LST=/listing/i;
+function mlDetectListParent(){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i<=0)return;const f=l.name.slice(0,i);if(ML_PAST.test(f)||!ML_LST.test(f))return;c[f]=(c[f]||0)+1});const k=Object.keys(c).sort((x,y)=>c[y]-c[x])[0];if(k)return k;const top=(M.labels||[]).find(l=>!l.name.includes('/')&&ML_LST.test(l.name)&&!ML_PAST.test(l.name));return top?top.name:''}
+function mlListParent(){return String(myMailPref().lparent||'').trim().replace(/\/+$/,'')||mlDetectListParent()}
+const mlStreetKey=a=>{try{return calStreet(String(a||'').split(',')[0]).toLowerCase().replace(/[^\w#]+/g,' ').trim()}catch(e){return String(a||'').toLowerCase().trim()}};
+/* the transaction a listing turned into (or the listing a transaction came from) */
+function mlTwin(t){if(!t)return null;const A=S.tx||[];if(t.kind==='listing'){const k=mlStreetKey(t.f.address);return A.find(x=>x&&x.kind!=='listing'&&!x.del&&(x.listingId===t.id||(k&&mlStreetKey(x.f&&x.f.address)===k)))||null}return t.listingId?A.find(x=>x&&x.id===t.listingId)||null:null}
+/* listings with no transaction yet keep their label in the listing folder; everything else uses the transaction folder */
+function mlIsListingLbl(t){return !!(t&&t.kind==='listing'&&mlListParent()&&!mlTwin(t))}
+function mlParentFor(t){return mlIsListingLbl(t)?mlListParent():mlParent()}
+function mlFolderColor(P){const M=MV();const c={};(M.labels||[]).forEach(l=>{const i=l.name.lastIndexOf('/');if(i>0&&l.name.slice(0,i)===P&&l.color&&l.color.backgroundColor){const k=l.color.backgroundColor+'|'+(l.color.textColor||'');c[k]=(c[k]||0)+1}});const k=Object.keys(c).sort((x,y)=>c[y]-c[x])[0];if(!k)return null;const [b,f]=k.split('|');return {backgroundColor:b,textColor:f||'#ffffff'}}
+/* a listing became a transaction: move its listing label into the transaction folder and give it that folder's color, like doing it by hand in Gmail */
+const _mlProm={};
+function mlNeedsPromote(t){if(!t||mlIsListingLbl(t))return null;const LP=mlListParent(),P=mlParent();if(!LP||!P||LP===P)return null;const M=MV();const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};const keep=M.labels||[];let inP=null,inL=null;try{M.labels=keep.filter(l=>par(l.name)===P);inP=mlFind(t);M.labels=keep.filter(l=>par(l.name)===LP);inL=mlFind(t)}finally{M.labels=keep}return !inP&&inL?inL:null}
+async function mlPromote(t){const l=mlNeedsPromote(t);if(!l||_mlProm[l.id])return false;_mlProm[l.id]=1;const P=mlParent();const seg=l.name.split('/').pop();const name=P+'/'+seg;const color=mlFolderColor(P);
+ try{const o={op:'update',id:l.id,name,oldName:l.name};if(color)o.color=color;await window.tcdMail.lbl(o);l.name=name;if(color)l.color=color;
+  mailSetMyLbl(t,name);const tw=mlTwin(t);if(tw)mailSetMyLbl(tw,name);(MV().labels||[]).sort(mailLblCmp);toast('Moved the label '+seg+' to '+P.replace(/^\.+/,'')+(color?' and changed its color':''));setTimeout(()=>{try{mlReloadLabels().then(()=>{try{mailSideRedraw()}catch(e){}})}catch(e){}},1500);return true}
+ catch(e){console.warn('label move',e);setTimeout(()=>{delete _mlProm[l.id]},10*60e3);return false}}
+function mlPromoteSweep(){const M=MV();if(!M||!M.labels||!M.labels.length||!myAutoLbl())return;const LP=mlListParent();if(!LP)return;const t=(S.tx||[]).find(x=>x&&x.kind!=='listing'&&!x.del&&!isArchTx(x)&&isOpen(x)&&mlNeedsPromote(x)&&!_mlProm[(mlNeedsPromote(x)||{}).id]);if(t)mlPromote(t)}
 function mlParent(){return String(myMailPref().parent||'').trim().replace(/\/+$/,'')||mlDetectParent()}
 function mlSugg(t,lbl){const base=lbl?lbl.name.slice(0,lbl.name.lastIndexOf('/')+1):(mlParent()?mlParent()+'/':'');return base+mailLblFmt(t.f.address)}
 const mlLblDeals=()=>(S.tx||[]).filter(t=>t&&t.f&&!isArchTx(t)&&isOpen(t)&&/^\d/.test(String(t.f.address||'').trim()));
@@ -3921,7 +3941,7 @@ function mailLblFmt(a){const raw=String(a||'').split(',')[0].trim();const T=calS
  const name=sx>0?body.slice(0,sx):body,tail=sx>0?body.slice(sx):[];return [].concat(name,[num],tail,unit).join(' ')}
 const mailMyLbl=t=>((t&&t.f&&t.f.gmail_labels)||{})[mailMe()]||'';
 function mailSetMyLbl(t,nm){t.f.gmail_labels=Object.assign({},t.f.gmail_labels,{[mailMe()]:nm});touch(t,1)}
-function mailPropLabel(t,fresh){if(!t)return '';const M=MV();const P=(()=>{try{return mlParent()}catch(e){return ''}})();const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};if(!fresh&&mailMyLbl(t)&&(!P||!par(mailMyLbl(t))||par(mailMyLbl(t))===P))return mailMyLbl(t);const a=String(t.f.address||'').split(',')[0].trim();const mm=/^(\d+[A-Za-z]?)\s+(.+)$/.exec(a);if(!mm)return '';
+function mailPropLabel(t,fresh){if(!t)return '';const M=MV();const P=(()=>{try{return mlParentFor(t)}catch(e){return ''}})();const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};if(!fresh&&mailMyLbl(t)&&(!P||!par(mailMyLbl(t))||par(mailMyLbl(t))===P))return mailMyLbl(t);const a=String(t.f.address||'').split(',')[0].trim();const mm=/^(\d+[A-Za-z]?)\s+(.+)$/.exec(a);if(!mm)return '';
  const num=mm[1].toLowerCase();const words=mm[2].toLowerCase().split(/\s+/).filter(w=>w.length>1&&!ML_SFX.has(w)&&!/^(#|unit|apt)/.test(w));
  const hits=(M.labels||[]).filter(l=>{const seg=l.name.split('/').pop().toLowerCase();return new RegExp('(^|\\s)'+num+'(\\s|$)').test(seg)&&words.length&&seg.includes(words[0])});const hit=P?hits.find(l=>par(l.name)===P):hits[0];if(hit)return hit.name;
  return P?P+'/'+mailLblFmt(a):mailLblFmt(a)}
