@@ -16,7 +16,7 @@ const APP_URL = 'https://app.derrick.club';
 const SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.readonly'];
 const ADMINS = String(process.env.ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
-setGlobalOptions({ region: 'us-west2', serviceAccount: SA, maxInstances: 3 });
+setGlobalOptions({ region: 'us-west2', serviceAccount: SA, maxInstances: 3, cpu: 'gcf_gen1' }) // cpu sized to memory (a 256MB job gets a slice of a CPU, not a whole one): same speed for these small jobs, a fraction of the cost;
 
 /* ---------- helpers ---------- */
 const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
@@ -1491,7 +1491,7 @@ exports.portalFirst = onDocumentCreated({ document: 'portalseen/{email}', memory
 /* ---------- sign-in links sent from the team address ---------- */
 const LINK_ORIGINS = ['https://app.derrick.club', 'https://tc-desk.web.app', 'https://tc-desk.firebaseapp.com'];
 // Kept warm (one idle copy) so sign-in codes go out in seconds instead of waiting for a cold start.
-exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB', minInstances: 1 }, async ev => {
+exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB' }, async ev => {
   const r = ev.data && ev.data.data(); if (!r) return;
   try {
     const email = String(r.email || '').trim().toLowerCase();
@@ -1534,7 +1534,7 @@ exports.linkSend = onDocumentCreated({ document: 'linkreq/{id}', memory: '256MiB
    The guest writes otpchk/{id} with the code; we check it and answer in otpres/{id} with a one-time sign-in token. */
 const otpKey = email => require('crypto').createHash('sha256').update('k:' + email).digest('hex').slice(0, 40);
 const otpHash = (email, code) => require('crypto').createHash('sha256').update(email + ':' + code + ':' + PROJECT).digest('hex');
-exports.otpCheck = onDocumentCreated({ document: 'otpchk/{id}', memory: '256MiB', timeoutSeconds: 60, minInstances: 1 }, async ev => {
+exports.otpCheck = onDocumentCreated({ document: 'otpchk/{id}', memory: '256MiB', timeoutSeconds: 60 }, async ev => {
   const r = ev.data && ev.data.data(); if (!r) return; const id = ev.params.id; const res = db.doc('otpres/' + id);
   const answer = o => res.set(Object.assign({ uid: r.uid, at: Date.now() }, o));
   try {
