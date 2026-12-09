@@ -3667,7 +3667,10 @@ function mailDoneSweep(){const M=MV();if(!M||!M.list||(M.view!=='inbox'&&M.view!
  const gone=new Set(out.map(o=>o.th.id));M.list=M.list.filter(id=>!gone.has(id));const wasSel=gone.has(M.sel);if(wasSel){M.sel='';renderMail()}else mailRowsPatch([],[...gone]);
  toast(out.length===1?'"'+String(out[0].th.subject||'An email').slice(0,60)+'" '+(out[0].why&&out[0].why!=='done'?'was assigned '+out[0].why:'was marked done in File email')+', so it left your inbox':out.length+' emails done or assigned to someone else left your inbox')}
 /* Filed conversations get your property label without opening them (once each; take it off and it stays off) */
+/* a deal's saved label in a finished-deal folder (Archives, Old, Cancelled) was a mistake from an earlier version: forget it so the right label is used */
+let _mlPPF=0;function mlPastPickFix(){if(_mlPPF)return;_mlPPF=1;const me=mailMe();if(!me)return;let n=0;(S.tx||[]).forEach(t=>{const v=mailMyLbl(t);const i=String(v).lastIndexOf('/');if(v&&i>0&&ML_PAST.test(v.slice(0,i))&&!isArchTx(t)){const m=Object.assign({},t.f.gmail_labels);delete m[me];t.f.gmail_labels=m;touch(t,1);n++}});if(n)console.log('cleared',n,'archived label picks')}
 function mailLabelSweep(){const M=MV();if(!M||!M.list||!M.labels)return;if(!myAutoLbl())return;const changed=[];
+ mlPastPickFix();
  let seen={};try{seen=JSON.parse(localStorage.getItem('tcd_mllbl')||'{}')}catch(e){}let n=0,ch=0;
  for(const id of M.list){if(n>=8)break;const th=M.th[id];if(!th||th.synth||String(id).startsWith('fm:')||!Array.isArray(th.labels)||seen[id])continue;
   const t=mailFiledTx(th);if(!t)continue;if(mlNeedsPromote(t)){mlPromote(t);continue}const pl=mlLabelOf(t);seen[id]=1;ch=1;

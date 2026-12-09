@@ -978,7 +978,7 @@ async function ownLabel(tok, login, tx, parentCfg) {
   const ownPick = String((f.gmail_labels || {})[login] || '').trim();
   const parent = isList && !(ownPick && par(ownPick) === tparent) ? lparent : tparent;
   // the label this person picked for the deal, as long as it sits in their own folder
-  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && (!parent || !par(own) || par(own) === parent)) return own;
+  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && !PAST.test(par(own)) && (!parent || !par(own) || par(own) === parent)) return own;
   const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return own || '';
   const num = mm[1].toLowerCase();
   const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
@@ -1000,7 +1000,8 @@ async function mailLabel(login, thread, txId, name) {
   const pref = await mailPref(login); const cfg0 = await setting('sending');
   if (pref.auto === false || (pref.auto == null && !cfg0.fmDoneProp)) return;
   const tok = await mailToken(login, [GM_MOD]);
-  if (!nm) nm = await ownLabel(tok, login, tx, '');
+  // the saved pick only counts if it still sits in this person's folder (an old pick in Archives/Old is ignored)
+  nm = await ownLabel(tok, login, tx, '');
   if (!nm) return;
   const id = await gmLabelId(tok, nm, login);
   await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [id] }) });
