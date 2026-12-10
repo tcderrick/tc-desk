@@ -3260,7 +3260,7 @@ function agentMerge(from,to){from=String(from).toLowerCase().trim();to=String(to
  if(cF&&cT&&cF!==cT){['phone','office','company','dre','address','notes'].forEach(k=>{if(!cT[k]&&cF[k])cT[k]=cF[k]});const was=[cF.email,cF.company].filter(Boolean).join(' · ');cT.notes=[cT.notes,'Also used: '+was].filter(Boolean).join('\n');if(cF.assts&&cF.assts.length){cT.assts=(cT.assts||[]).concat(cF.assts.filter(a=>!(cT.assts||[]).some(b=>String(b.email).toLowerCase()===String(a.email).toLowerCase())))}
   S.tx.forEach(t=>{let ch=0;Object.keys(t.f||{}).forEach(k=>{if(/_cid$/.test(k)&&t.f[k]===cF.id){t.f[k]=cT.id;ch=1}});if(ch)touch(t)});save('contacts',cT);remove('contacts',cF.id)}
  else if(cF&&!cT){cF.notes=[cF.notes,'Also used: '+cF.email].filter(Boolean).join('\n');cF.email=to;if(ta.name&&!cF.name)cF.name=ta.name;save('contacts',cF)}
- return n}
+ pMemoClear();return n}
 function agentMergeModal(from){const A=pAgents().filter(x=>String(x.email).toLowerCase()!==String(from).toLowerCase());const fa=pAgents().find(x=>String(x.email).toLowerCase()===String(from).toLowerCase())||{email:from};
  const guess=(()=>{const w=String(fa.name||'').toLowerCase().split(/\s+/).filter(x=>x.length>1);const last=w[w.length-1];return last?A.filter(x=>String(x.name||'').toLowerCase().split(/\s+/).includes(last)):[]})();
  const opt=x=>`<option value="${esc(x.email)}">${esc(x.name||x.email)} · ${esc(x.email)} · ${x.files.length} file${x.files.length===1?'':'s'}</option>`;
