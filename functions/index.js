@@ -328,7 +328,10 @@ exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256Mi
   // assigned to someone: it leaves everyone else's inbox (the assignee keeps it)
   if (a.who && a.who !== b.who && !a.done) { try { await teamArchive(a, (lg, name) => String(name).trim().toLowerCase() === String(a.who).trim().toLowerCase(), false); } catch (e) { console.warn('assign archive', e.message); } }
   const was = !!b.done, now = !!a.done; if (was === now) return;
-  const cfg = await setting('sending'); const D = fmDoneCfg(cfg); if (!D || D.act === 'off') return;
+  const cfg = await setting('sending');
+  // each person's own choice (Settings → When a File email is marked done) wins over the team's
+  const box0 = a.login || mailboxOf(cfg); const P0 = box0 ? await mailPref(box0).catch(() => ({})) : {};
+  const D = fmDoneCfg(P0 && P0.done ? Object.assign({}, cfg, { fmDoneV2: true, fmDoneAct: P0.done.act || 'archive', fmDoneLabel: P0.done.label || '', fmDoneProp: !!P0.done.prop, fmDonePropParent: P0.done.parent || '', fmDoneRead: P0.done.read !== false }) : cfg); if (!D || D.act === 'off') return;
   const box = a.login || mailboxOf(cfg); if (!box) return;
   let tok; try { tok = await mailToken(box, [GM_MOD]); } catch (e) { await status({ archErr: 'To change done file emails in Gmail, add https://www.googleapis.com/auth/gmail.modify to TC Desk in Google Admin → Security → API controls → Domain-wide delegation.' }); return; }
   const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
