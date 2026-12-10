@@ -31,7 +31,7 @@ jobs:
         run: |
           set -o pipefail
           for i in 1 2 3; do
-            if npx --yes firebase-tools@latest deploy --only functions --project tc-desk --non-interactive --force 2>&1 | tee -a deploy.log; then echo "DEPLOY OK" | tee -a deploy.log; exit 0; fi
+            if npx --yes firebase-tools@15.38.1 deploy --only functions --project tc-desk --non-interactive --force 2>&1 | tee -a deploy.log; then echo "DEPLOY OK" | tee -a deploy.log; exit 0; fi
             echo "Deploy try $i failed, waiting for Google permissions to settle" | tee -a deploy.log; sleep 90
           done
           exit 1
