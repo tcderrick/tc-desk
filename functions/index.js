@@ -969,7 +969,7 @@ async function mailPref(login) { const all = await setting('mailprefs').catch(()
 async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
   const L = await gmLabels(tok, login); const pref = await mailPref(login);
-  const PAST = /(^|[\/\s._-])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([\/\s._-]|$)/i; // folders for finished deals are never where new labels go
+  const PAST = /(^z*|[^a-z])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([^a-z]|$)/i; // folders for finished deals are never where new labels go
   const LST = /listing/i;
   const cnt = {}, lcnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i <= 0) return; const fo = l.name.slice(0, i); if (PAST.test(fo)) return; if (LST.test(fo)) { lcnt[fo] = (lcnt[fo] || 0) + 1; return; } if (/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[fo] = (cnt[fo] || 0) + 1; });
   const mine = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || '';
