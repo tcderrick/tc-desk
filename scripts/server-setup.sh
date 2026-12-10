@@ -42,3 +42,6 @@ T=$(gcloud auth print-access-token)
 curl -s -X PATCH -H "Authorization: Bearer $T" -H "X-Goog-User-Project: $P" -H "Content-Type: application/json" \
   "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config?updateMask=signIn.anonymous.enabled" \
   -d '{"signIn":{"anonymous":{"enabled":true}}}' | grep -o '"anonymous": {[^}]*}' | tr -d '\n' ; echo
+
+step "Cloud Functions can read its own deploy uploads (read-only, Google's account only)"
+try gcloud storage buckets add-iam-policy-binding gs://gcf-v2-uploads-836507322815.us-west2.cloudfunctions.appspot.com --member=serviceAccount:service-836507322815@gcf-admin-robot.iam.gserviceaccount.com --role=roles/storage.objectViewer --quiet
