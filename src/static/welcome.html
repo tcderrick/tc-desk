@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TC Desk</title>
+<meta name="claude:search" content="Home page of the TC Desk website, transaction coordinator software. It shows drawn and animated example screens of its main features, three proposed monthly plans, and a request early access button. A second page lists every feature.">
+<meta name="description" content="TC Desk keeps every deal's dates, tasks, documents, email and client updates in one place. Built by a working transaction coordinator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<div class="wrap"><header class="top"><a class="brand" href="/welcome"><span class="mark"><i></i></span>TC Desk</a><nav><a class="keep" href="/features">Features</a><a href="/welcome#pricing">Pricing</a><a class="in" href="https://app.derrick.club">Sign in</a></nav></header></div>
+<style>
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;padding:48px 0 64px}
+.hero h1{font-size:clamp(38px,5.4vw,60px);line-height:1.04;font-weight:700}
+.hero p.lede{font-size:19px;color:var(--mut);max-width:34em;margin:20px 0 28px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.cta small{color:var(--mut);font-size:14px;flex-basis:100%}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:24px}}
+</style>
+<main><div class="wrap"><section class="hero">
+ <div><h1>Every file, every deadline, one desk.</h1>
+ <p class="lede">TC Desk is transaction coordinator software that keeps a deal's dates, tasks, documents, email and client updates together, and sends the reminders so you don't have to.</p>
+ <div class="cta"><a class="btn" href="mailto:tc@derrick.club?subject=TC%20Desk%20early%20access">Request early access</a><a class="btn ghost" href="/features">See every feature</a><small>Early access is by invitation. Write to tc@derrick.club and we will set up your workspace.</small></div></div>
+ <div class="shot" aria-label="Illustration of critical dates and tasks"><div class="chrome"><i></i><i></i><i></i><span>418 Alder Court · Critical dates</span></div><div class="band"><b>MAPLE TO RIVERA · 418 ALDER COURT</b>Closing Jan 22 · 9 of 12 tasks done<div class="bar"><i style="width:75%"></i></div></div><div class="in"><ul class="rows"><li><span>Earnest money deposit</span><span class="d">Jan 2 <span class="pill go">Done</span></span></li><li><span>Inspection contingency</span><span class="d">Jan 6 <span class="pill go">Removed</span></span></li><li><span>Loan contingency</span><span class="d">Jan 12 <span class="pill hold">2 days</span></span></li><li><span>Final walkthrough</span><span class="d">Jan 17</span></li><li><span>Close of escrow</span><span class="d">Jan 22</span></li></ul></div><div class="eg">Illustration with made-up names, addresses and dates.</div></div>
+</section></div>
+
+<style>
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;padding:36px 0}
+.frow:nth-of-type(even) .ftxt{order:2}
+.ftxt h3{font-size:26px;line-height:1.15}.ftxt p{color:var(--mut);margin:12px 0 0;max-width:30em}
+.ftxt ul{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:16px}.ftxt li{padding-left:22px;position:relative}
+.ftxt li::before{content:"";position:absolute;left:2px;top:.55em;width:10px;height:6px;border-left:2px solid var(--go);border-bottom:2px solid var(--go);transform:rotate(-45deg)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:480px){.two{grid-template-columns:1fr}}
+.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.ab,.att{border:1px solid var(--line);border-radius:7px;padding:4px 9px;font-size:12.5px;white-space:nowrap}.ab.hot{border-color:var(--red);color:var(--red);font-weight:600}.att{background:var(--soft)}
+.mailb{margin:8px 0 0;padding:10px 12px;background:var(--soft);border-radius:8px}.mailb mark{background:var(--hold-bg);color:var(--hold);padding:0 3px;border-radius:3px;font-weight:600}
+.mutl{color:var(--mut)}.bub{padding:9px 12px;border-radius:10px;background:var(--soft);margin-top:6px;max-width:92%}.bub.me{margin-left:auto;background:var(--go-bg)}
+.pdf{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:7px;align-content:start}.pdf i{display:block;height:6px;border-radius:3px;background:var(--line)}
+.also{display:grid;grid-template-columns:repeat(3,1fr);gap:0 40px;margin-top:28px}.also div{padding:20px 0;border-top:2px solid var(--ink)}.also h3{font-size:19px;margin-bottom:6px}.also p{margin:0;color:var(--mut);font-size:16px}
+@media(max-width:860px){.also{grid-template-columns:1fr}}
+@keyframes pop{0%,12%{opacity:0;transform:translateY(6px)}20%,100%{opacity:1;transform:none}}
+@keyframes press{0%,6%{transform:none}9%{transform:scale(.93)}13%,100%{transform:none}}
+.a1{animation:press 7s infinite}.a2{animation:pop 7s infinite;animation-delay:.2s}.a3{animation:pop 7s infinite;animation-delay:.9s}.a4{animation:pop 7s infinite;animation-delay:2.4s}
+.fill span[class^="f"]{font-weight:600;animation:pop 7s infinite}.fill .f1{animation-delay:.3s}.fill .f2{animation-delay:.9s}.fill .f3{animation-delay:1.5s}.fill .f4{animation-delay:2.1s}.fill .f5{animation-delay:2.7s}
+@media (prefers-reduced-motion:reduce){.a1,.a2,.a3,.a4,.fill span{animation:none!important}}
+.more{margin-top:20px;display:inline-block;font-weight:600}
+@media(max-width:860px){.frow{grid-template-columns:1fr;gap:20px}.frow:nth-of-type(even) .ftxt{order:0}}
+</style>
+<section class="sec" id="features"><div class="wrap">
+ <h2>Built around how a file actually moves</h2><p class="sub">From accepted offer to closed and paid. The parts coordinators lean on all day.</p>
+ <div class="frow"><div class="ftxt"><h3>Critical dates get their own place</h3><p>Contract deadlines sit apart from the to-do list, so a contingency never gets buried under forty tasks. They count from acceptance and show on every card, summary and calendar.</p><ul><li>Calendar or business days, with weekend and holiday rules</li><li>Tasks can be tied to a date and move with it</li><li>Send the dates to the parties in one email</li></ul></div><div class="shot" aria-label="Illustration of critical dates beside the task list"><div class="chrome"><i></i><i></i><i></i><span>418 Alder Court</span></div><div class="in two"><div><p class="sh">Critical dates <span class="pill hold">1 soon</span></p><ul class="rows"><li><span>Inspection</span><span class="d">Jan 6 <span class="pill go">Removed</span></span></li><li><span>Loan</span><span class="d">Jan 12 <span class="pill hold">2 days</span></span></li><li><span>Close of escrow</span><span class="d">Jan 22</span></li></ul></div><div><p class="sh">Tasks <span class="pill n">9 of 12</span></p><ul class="rows"><li><span><i class="ck on"></i>Intro email</span></li><li><span><i class="ck"></i>Order home warranty</span></li><li><span><i class="ck"></i>Confirm appraisal</span></li></ul></div></div><div class="eg">Illustration with made-up names, addresses and dates.</div></div></div>
+ <div class="frow"><div class="ftxt"><h3>Email that lives in the file</h3><p>Each deal has its own address. CC it and the thread files itself. Then work the email like a task: assign it, note it, send it to the deal chat and mark it done.</p><ul><li>Tag a teammate and they are notified</li><li>Send an email to chat with one click</li><li>Gmail labels that move when the status changes</li></ul></div><div class="shot" aria-label="Animated illustration: an email is assigned and sent to the deal chat"><div class="chrome"><i></i><i></i><i></i><span>418 Alder Court · File email</span></div><div class="in"><p class="sh">Escrow team · Wire instructions and closing statement</p><div class="acts"><span class="ab">✓ Mark done</span><span class="ab">↩ Reply all</span><span class="ab hot a1">💬 Send to chat</span><span class="pill hold a2">Assigned: Lee</span></div><p class="mailb">Attached are the wire instructions and the estimated closing statement for review…</p><p class="sh" style="margin-top:14px">Deal chat</p><div class="bub a3"><b>Dana</b> shared an email: <u>Wire instructions and closing statement</u><br>@Lee can you confirm the buyer has these?</div><div class="bub me a4"><b>Lee</b> On it. Calling the buyer now.</div></div><div class="eg">Illustration with made-up names, addresses and dates.</div></div></div>
+ <div class="frow"><div class="ftxt"><h3>The summary and the contract, attached for you</h3><p>Every contract term is a field. Drop any of them into an email, and attach the transaction summary, the contract or any document saved on the file without hunting for it.</p><ul><li>A current summary PDF made at send time</li><li>Templates fill in names, dates and terms</li><li>Send now or schedule it</li></ul></div><div class="shot" aria-label="Illustration of an email with the summary and contract attached"><div class="chrome"><i></i><i></i><i></i><span>New email · 418 Alder Court</span></div><div class="in"><ul class="rows"><li><span class="mutl">To</span><span class="d"><span class="pill n">Buyer's agent</span><span class="pill n">Escrow</span></span></li><li><span class="mutl">Subject</span><span>Welcome to escrow | 418 Alder Court</span></li></ul><p class="mailb">Hi <mark>Jordan</mark>, we are in contract on <mark>418 Alder Court</mark>. The inspection contingency ends <mark>Jan 6</mark> and we close <mark>Jan 22</mark>. The seller credit is <mark>$5,000</mark>.</p><div class="acts"><span class="att">📎 Transaction summary.pdf</span><span class="att">📎 RPA.pdf</span><span class="att">📎 Counter offer 1.pdf</span></div></div><div class="eg">Illustration with made-up names, addresses and dates.</div></div></div>
+ <div class="frow"><div class="ftxt"><h3>AI contract reader</h3><p>Upload the purchase agreement and TC Desk reads it: parties, price, dates and terms land in the right fields for you to review, and the critical dates are counted from there.</p><ul><li>Opens a new file in minutes</li><li>You check and correct before anything is saved</li><li>Works from a forwarded email too</li></ul></div><div class="shot" aria-label="Animated illustration: a contract is read and the fields fill in"><div class="chrome"><i></i><i></i><i></i><span>New transaction · Read the contract</span></div><div class="in two"><div class="pdf"><b>RPA.pdf</b><i></i><i></i><i style="width:70%"></i><i></i><i style="width:55%"></i><i></i><i style="width:80%"></i></div><div><ul class="rows fill"><li><span class="mutl">Buyer</span><span class="f1">Jordan Rivera</span></li><li><span class="mutl">Price</span><span class="f2">$825,000</span></li><li><span class="mutl">Acceptance</span><span class="f3">Dec 23</span></li><li><span class="mutl">Close of escrow</span><span class="f4">30 days</span></li><li><span class="mutl">Loan contingency</span><span class="f5">21 days</span></li></ul></div></div><div class="eg">Illustration with made-up names, addresses and dates.</div></div></div>
+ <div class="also"><div><h3>Document reminders</h3><p>Track what is out for signature and what each side owes. Reminders go out until it is back.</p></div><div><h3>Client and agent portal</h3><p>Clients see their dates, documents and progress, and message your team in one place.</p></div><div><h3>Team roles and chat</h3><p>A chat on every file, and jobs that pass to a backup when someone is out.</p></div></div>
+ <a class="more" href="/features">See every feature →</a>
+</div></section>
+
+<style>
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:36px;align-items:stretch}
+.plan{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:14px}
+.plan.pick{border:2px solid var(--red)}.plan h3{font-size:21px}.plan .who{color:var(--mut);font-size:15px;margin:0;min-height:3em}
+.price{font:700 44px/1 var(--display);font-variant-numeric:tabular-nums}.price small{font:400 15px var(--body);color:var(--mut)}
+.plan ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:15.5px;flex:1;align-content:start}.plan li{padding-left:22px;position:relative}
+.plan li::before{content:"";position:absolute;left:2px;top:.5em;width:10px;height:6px;border-left:2px solid var(--go);border-bottom:2px solid var(--go);transform:rotate(-45deg)}
+.plan .btn{text-align:center}.tag{align-self:flex-start;font-size:12px;font-weight:600;color:var(--red);border:1px solid var(--red);border-radius:99px;padding:2px 10px}
+.fine{color:var(--mut);font-size:14.5px;margin-top:20px;max-width:46em}
+@media(max-width:860px){.plans{grid-template-columns:1fr}.plan .who{min-height:0}}
+</style>
+<section class="sec" id="pricing"><div class="wrap">
+ <h2>Flat monthly pricing</h2><p class="sub">No per-file fees and no annual contract. Your price does not go up when you have a busy month.</p>
+ <div class="plans">
+  <div class="plan"><h3>Solo</h3><p class="who">One coordinator running their own files.</p><div class="price">$49<small> / month</small></div>
+   <ul><li>1 login</li><li>Unlimited files and listings</li><li>Critical dates, tasks and templates</li><li>File email and document reminders</li><li>Invoices and analytics</li></ul><a class="btn ghost" href="mailto:tc@derrick.club?subject=TC%20Desk%20Solo">Request access</a></div>
+  <div class="plan pick"><span class="tag">Most teams</span><h3>Team</h3><p class="who">A TC business with assistants or partners.</p><div class="price">$89<small> / month</small></div>
+   <ul><li>Up to 3 logins, $15 for each one after</li><li>Everything in Solo</li><li>Team chat, roles and out of office cover</li><li>Client and agent portal</li><li>Daily summary and end of day emails</li></ul><a class="btn" href="mailto:tc@derrick.club?subject=TC%20Desk%20Team">Request access</a></div>
+  <div class="plan"><h3>Office</h3><p class="who">Brokerages, property managers and larger teams.</p><div class="price">$199<small> / month</small></div>
+   <ul><li>Up to 12 logins</li><li>Everything in Team</li><li>Your own sections, like rentals or job sites</li><li>Help moving your files and templates in</li><li>Priority support</li></ul><a class="btn ghost" href="mailto:tc@derrick.club?subject=TC%20Desk%20Office">Talk to us</a></div>
+ </div>
+ <p class="fine">Early access pricing, in US dollars, billed monthly. Cancel any time and export your files. Sending and filing email needs a Google Workspace or Gmail account that you connect.</p>
+</div></section>
+
+<style>
+.by{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}.by p{margin:14px 0 0;color:var(--mut)}
+.faq details{border-top:1px solid var(--line);padding:16px 0}.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{font-weight:600;cursor:pointer}.faq p{margin:10px 0 0;color:var(--mut);font-size:16px}
+@media(max-width:860px){.by{grid-template-columns:1fr}}
+</style>
+<section class="sec"><div class="wrap by">
+ <div><h2>Made by a working TC</h2><p>TC Desk was built by Derrick Do, a certified transaction coordinator in the East Bay, to run his own files every day. Every feature exists because a real deal needed it.</p><p>Questions, or want a walkthrough? Write to <a href="mailto:tc@derrick.club">tc@derrick.club</a>.</p></div>
+ <div class="faq">
+  <details><summary>Can I bring my current files over?</summary><p>Yes. Files, contacts and templates can be brought in, and on the Office plan we do it with you.</p></details>
+  <details><summary>Who can see my data?</summary><p>Each business gets its own workspace. Your team sees your files, and clients and agents see only what you share on the portal.</p></details>
+  <details><summary>Does it work on a phone?</summary><p>Yes. It runs in the browser on a phone, tablet or computer, and can be added to your home screen.</p></details>
+  <details><summary>Is there a contract?</summary><p>No. Plans are month to month.</p></details>
+ </div></div></section>
+</main>
+<div class="wrap"><div class="close"><h2>See it on your own files.</h2><div style="display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="mailto:tc@derrick.club?subject=TC%20Desk%20early%20access">Request early access</a><a class="btn ghost" href="/welcome#pricing">See pricing</a></div></div>
+<footer><span>© 2026 Pride Company LLC · TC Desk · tc@derrick.club</span><span><a href="/features">Features</a> · <a href="/welcome#pricing">Pricing</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://app.derrick.club">Sign in</a></span></footer></div>
+</body>
+</html>

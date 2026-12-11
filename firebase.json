@@ -10,6 +10,10 @@
         "source": "/api/mail",
         "function": { "functionId": "mailApi", "region": "us-west2" }
       },
+      { "source": "/welcome", "destination": "/welcome.html" },
+      { "source": "/features", "destination": "/features.html" },
+      { "source": "/privacy", "destination": "/privacy.html" },
+      { "source": "/terms", "destination": "/terms.html" },
       {
         "source": "**",
         "destination": "/index.html"
