@@ -1405,6 +1405,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await mailToken(box); p.ok = true; p.sendOk = true; p.err = ''; } catch (e) { p.ok = false; p.sendOk = false; p.err = e.message; await status(p); return; }
   try { await sendDue(cfg); p.outErr = ''; } catch (e) { p.outErr = e.message; }
   try { await sdDaily(cfg); p.sdErr = ''; } catch (e) { p.sdErr = e.message; }
+  try { await cdDaily(cfg); p.cdErr = ''; } catch (e) { p.cdErr = e.message; }
   try { await digestDaily(cfg); p.dgErr = ''; } catch (e) { p.dgErr = e.message; }
   try { await driveBackup(cfg); } catch (e) { console.error('backup', e.message); }
   try { await morningPush(); } catch (e) { console.error('morning push', e.message); }
@@ -1545,6 +1546,79 @@ async function sdDaily(cfg) {
     } catch (e) { console.error('sent docs', d.id, e.message); await d.ref.update({ err: e.message, last: q.last || '' }).catch(() => {}); }
   }
 }
+
+/* ---------- Critical date reminders: one email per deal per send day ----------
+   The app keeps cdq/<deal> ready (open dates, recipients, wording, timing). Each date gets a reminder so many days
+   before, the day of, then every N days until it's done (the app drops finished dates from the list).
+   log[<date id>|<due>] remembers the last reminder slot used, so a reminder never repeats and a moved deadline starts fresh. */
+const cdAdd = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const cdDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
+function cdFire(q, day, nextSend) {
+  const W = nextSend ? cdAdd(nextSend, -1) : day; const log = q.log || {}; const out = [];
+  const before = (Array.isArray(q.before) ? q.before : []).map(n => +n).filter(n => n > 0); const after = Math.max(0, +q.after || 0);
+  for (const it of (q.items || [])) {
+    if (!it || !it.due || (it.hold && day < it.hold)) continue; let T = '';
+    before.forEach(b => { const d = cdAdd(it.due, -b); if (d <= W && d > T) T = d; });
+    if (q.dayOf !== false && it.due <= W && it.due > T) T = it.due;
+    // follow-ups are spaced from the last email this date was on, so a weekend never bunches two together
+    if (after > 0 && day > it.due) { const L0 = log[it.id + '|' + it.due] || ''; const base = L0 > it.due ? L0 : it.due; if (cdDiff(day, base) >= after) T = day; }
+    if (!T || (q.since && T < q.since)) continue; if (T <= (log[it.id + '|' + it.due] || '')) continue;
+    out.push(Object.assign({}, it, { T }));
+  }
+  return out;
+}
+function cdListHtml(items, day) {
+  const esc2 = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fm = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  const G = [['Past due', '#b3202a', items.filter(i => i.due < day)], ['Due today', '#b54708', items.filter(i => i.due === day)], ['Coming up', '#101828', items.filter(i => i.due > day)]];
+  const when = i => { const n = cdDiff(i.due, day); return n < 0 ? `was due ${fm(i.due)} (${-n} day${n === -1 ? '' : 's'} ago)` : n === 0 ? `due today, ${fm(i.due)}` : `due ${fm(i.due)} (${n === 1 ? 'tomorrow' : 'in ' + n + ' days'})`; };
+  const html = G.filter(g => g[2].length).map(g => `<p style="margin:12px 0 2px"><b style="color:${g[1]}">${g[0]}</b></p><ul style="margin-top:2px">${g[2].map(i => `<li style="margin:4px 0"><b>${esc2(i.label)}</b> <span style="color:#475467">${when(i)}</span></li>`).join('')}</ul>`).join('');
+  const text = G.filter(g => g[2].length).map(g => g[0] + ':\n' + g[2].map(i => '- ' + i.label + ' ' + when(i)).join('\n')).join('\n\n');
+  return { html, text };
+}
+const _cdScan = {};
+async function cdDaily(cfg) {
+  const now = ptParts(); const wdOf = d => new Date(d + 'T12:00:00Z').getUTCDay();
+  const BH = await setting('bizhours'); const bizDays = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5]; const hol = BH.hol || [];
+  const isBiz = d => bizDays.includes(wdOf(d)) && !hol.includes(d);
+  const offToday = !isBiz(now.day);
+  if (offToday || now.hour < 6 || now.hour >= 21) { if (Date.now() - (_cdScan.at || 0) < 55 * 60e3) return; }
+  _cdScan.at = Date.now();
+  let nextSend = cdAdd(now.day, 1); for (let k = 1; k < 15; k++) { const d = cdAdd(now.day, k); if (isBiz(d)) { nextSend = d; break; } }
+  const snap = await db.collection('cdq').where('pending', '>', 0).get();
+  const due = x => { if (offToday) return false; const hour = +x.hour || 9;
+    if (!x.auto || now.hour < hour || now.hour >= hour + 3 || x.last === now.day) return false;
+    if (x.chg) { const c = ptParts(new Date(x.chg)); if (c.day === now.day && c.hour >= hour) return false; } // changed after today's send time: wait for the next send day
+    return true; };
+  const pick = x => x.force ? (x.items || []).filter(it => it && it.due) : (due(x) ? cdFire(x, now.day, nextSend) : []);
+  for (const d of snap.docs) {
+    const q0 = dec(d.data()); if (!q0.auto || !pick(q0).length) continue;
+    let its = [];
+    const q = await db.runTransaction(async tr => {
+      const s = await tr.get(d.ref); if (!s.exists) return null; const x = dec(s.data());
+      if (!x.auto || !(x.pending > 0)) return null; its = pick(x); if (!its.length) return null;
+      const up = { force: false, err: '', lastAt: Date.now() };
+      if (!x.force) { const log = Object.assign({}, x.log || {}); const live = new Set((x.items || []).map(it => it.id + '|' + it.due)); Object.keys(log).forEach(k => { if (!live.has(k)) delete log[k]; }); its.forEach(it => { log[it.id + '|' + it.due] = it.T; }); up.log = log; up.last = now.day; }
+      tr.set(d.ref, enc(Object.assign({}, x, up))); return x;
+    });
+    if (!q) continue;
+    try {
+      if (!splitList(q.to).length) throw new Error('No one to send it to');
+      const L = cdListHtml(its, now.day);
+      const esc2 = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const sgs = await setting('signature'); const sgv = String((q.sigBy && sgs.by && sgs.by[q.sigBy]) || sgs.text || '').trim();
+      const tail = sgv ? '<p>Thank you,</p>' + (/<[a-z][\s\S]*>/i.test(sgv) ? sgv : esc2(sgv).replace(/\n/g, '<br>')) + '</div>' : (q.tail || '');
+      const html = (q.head || '') + L.html + tail;
+      const text = `${q.hi ? q.hi + '\n\n' : ''}${q.msg || ''}\n\nProperty: ${q.addr || ''}\n\n${L.text}\n\nThank you`;
+      await sendOne({ to: q.to, cc: q.cc || '', subject: q.subject, html, text, files: [] }, '', cfg);
+      try { const oid = 'cd_' + d.id + '_' + Date.now(); await db.doc('outbox/' + oid).set(enc({ id: oid, txId: q.txId || d.id, name: 'Critical date reminder', addr: q.addr || '', st: 'sent', sentAt: Date.now(), at: Date.now(), subject: q.subject || '', to: q.to || '', cc: q.cc || '', html, text, att: [], byName: 'Automatic', by: '', srv: true, logged: true, cdr: true, cdItems: its.map(it => it.id) })); } catch (e) { console.error('cd log', e.message); }
+    } catch (e) {
+      console.error('cd reminders', d.id, e.message);
+      await d.ref.set(enc(Object.assign({}, q, { err: e.message, force: false }))).catch(() => {});
+    }
+  }
+}
+exports._cdTest = { cdFire, cdListHtml, cdAdd };
 
 /* ---------- @mentions in a file email's team chat ---------- */
 const _fmMention = (async ev => {
