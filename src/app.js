@@ -3211,7 +3211,18 @@ const MCOND=t=>`<span class="mcond" style="background:#eef4ff;color:#1849a9;bord
 const TCODE=s=>`<span class="mcode" style="background:#fef0c7;color:#b54708;border-radius:3px;padding:0 2px" title="Field">${s}</span>`;
 // Template editor: color the codes like a deal email does (orange fields, blue if/ifnot). The colors come off again when saved.
 const tplMarks=html=>String(unwrapMarks(html||'')).split(/(<[^>]+>)/).map(seg=>seg[0]==='<'?seg:seg.replace(/\{\{\s*(?:[#\/](?:if|ifnot|unless)\b[^}]*|else)\s*\}\}|\{\{\s*[a-z0-9_]+\s*\}\}/gi,x=>/^\{\{\s*([#\/]|else)/i.test(x)?MCOND(x):TCODE(x))).join('');
-const unwrapMarks=t=>String(t||'').replace(/<span class="m(?:code|cond)"[^>]*>([^<]*)<\/span>/gi,'$1');
+/* The editor highlights email codes. Editing in the browser can bake that highlight (and the app's own text colors) into a template, so the person receiving the email sees colored boxes around names. Take those back out; real formatting the writer chose is left alone. */
+const MC_BG='(?:#fef0c7|rgb\\(254,\\s*240,\\s*199\\)|#4a3410|rgb\\(74,\\s*52,\\s*16\\)|#eef4ff|rgb\\(238,\\s*244,\\s*255\\))';const MC_FG='(?:#b54708|rgb\\(181,\\s*71,\\s*8\\)|#fdb022|rgb\\(253,\\s*176,\\s*34\\)|#84adff|rgb\\(132,\\s*173,\\s*255\\)|#1849a9|rgb\\(24,\\s*73,\\s*169\\))';
+function mcClean(h){h=String(h||'');if(!/<(span|font)\b|style=/i.test(h))return h;let o=h;
+ for(let i=0;i<4;i++){const b=o;
+  o=o.replace(new RegExp('<span\\b(?![^>]*class="m(?:code|cond)")[^>]*style="[^"]*background(?:-color)?\\s*:\\s*'+MC_BG+'[^"]*"[^>]*>((?:(?!<span\\b)[\\s\\S])*?)<\\/span>','gi'),'$1');
+  o=o.replace(new RegExp('<font\\b[^>]*color="'+MC_FG+'"[^>]*>((?:(?!<font\\b)[\\s\\S])*?)<\\/font>','gi'),'$1');
+  o=o.replace(/<font>((?:(?!<font\b)[\s\S])*?)<\/font>/gi,'$1');if(o===b)break}
+ o=o.replace(/style="([^"]*)"/gi,(a,st)=>{const k=st.split(';').map(x=>x.trim()).filter(Boolean).filter(d=>!new RegExp('^(?:background(?:-color)?\\s*:\\s*'+MC_BG+'|color\\s*:\\s*'+MC_FG+'|color\\s*:\\s*rgb\\(16,\\s*24,\\s*40\\)|background(?:-color)?\\s*:\\s*rgb\\(255,\\s*255,\\s*255\\)|border-radius\\s*:\\s*3px|padding\\s*:\\s*0(?:px)? 2px)$','i').test(d));return k.length?'style="'+k.join('; ')+';"':''});
+ o=o.replace(/<span\s*>((?:(?!<span\b)[\s\S])*?)<\/span>/gi,'$1').replace(/<(span|font|div|p|b|i|u)\s+>/gi,'<$1>');return o}
+function tplSelfClean(){try{if(!db||!S.loaded||(typeof isAdm==='function'&&!isAdm()))return 0;let n=0;(S.email||[]).forEach(t=>{if(!t||!t.id)return;let ch=false;const nb=mcClean(t.body);if(nb!==String(t.body||'')){t.body=nb;ch=true}['to','cc','bcc'].forEach(f=>{const v=String(t[f]||'');const nv=v.replace(/\{\{\s*oth_tc_name\s*\}\}/gi,'{{oth_tc_email}}').replace(/,\s*$/,'');if(nv!==v){t[f]=nv;ch=true}});if(ch){n++;save('email',t).catch(()=>{})}});if(n)console.log('Cleaned '+n+' email template'+(n===1?'':'s'));return n}catch(e){return 0}}
+setTimeout(tplSelfClean,35e3);
+const unwrapMarks=t=>mcClean(t).replace(/<span class="m(?:code|cond)"[^>]*>([^<]*)<\/span>/gi,'$1');
 /* ===== email fields: summary sections ===== */
 const SUMF={summary:['*','Whole summary'],sum_header:['@sh','Header (address, MLS #)'],sum_contract:['contract','Contract information'],sum_dates:['dates','Critical dates / milestones'],sum_dates_due:['datesdue','Critical dates due today or overdue'],sum_buyers:['buyer','Buyers'],sum_sellers:['seller','Sellers'],sum_buyer_agent:['ba',"Buyer's agent"],sum_listing_agent:['la','Listing agent'],sum_escrow:['escrow','Escrow'],sum_title:['title','Title'],sum_lender:['lender','Lender'],sum_hw:['hw','Home warranty'],sum_tc:['tc','Transaction coordinator'],sum_notes:['notes','Notes & additional information'],sum_listing_info:['linfo','Listing information'],sum_key_dates:['ldates','Key dates (listing)'],sum_property:['lprop','Property details (listing)']};
 const SUM_RE=/\{\{\s*(summary|sum_[a-z_]+)\s*\}\}/i;
@@ -4624,7 +4635,7 @@ async function mlPromote(t,quiet){const l=mlNeedsPromote(t);if(!l||_mlProm[l.id]
  catch(e){console.warn('label move',e);setTimeout(()=>{delete _mlProm[l.id]},10*60e3);return false}}
 /* one label at a time: open deals, and deals whose status changed in the last 60 days (older ones wait for "Move labels now" in Settings) */
 function mlRecentStage(x){const d=Date.now()-60*864e5;const ts=v=>{const n=typeof v==='number'?v:Date.parse(v||'');return isNaN(n)?0:n};return ts(x.f.stage_at)>d||ts(x.f.closed_on)>d||ts(x.f.canceled_on)>d}
-function mlPromoteSweep(){const M=MV();if(!M||!M.labels||!M.labels.length||!myAutoLbl()||!mlMoveOn())return;const t=(S.tx||[]).find(x=>x&&x.f&&!x.del&&((!isArchTx(x)&&isOpen(x))||mlRecentStage(x))&&mlNeedsPromote(x)&&!_mlProm[(mlNeedsPromote(x)||{}).id]);if(t)mlPromote(t)}
+function mlPromoteSweep(){const M=MV();if(!M||!M.labels||!M.labels.length||!myAutoLbl()||!mlMoveOn())return;const t=(S.tx||[]).find(x=>x&&x.f&&!x.del&&(!isArchTx(x)||mlRecentStage(x)||!!mailMyLbl(x))&&mlNeedsPromote(x)&&!_mlProm[(mlNeedsPromote(x)||{}).id]);if(t)mlPromote(t)}
 function mlMoveList(){return (S.tx||[]).filter(x=>x&&x.f&&!x.del&&/^\d/.test(String(x.f.address||'').trim())&&mlNeedsPromote(x))}
 async function mlMoveAll(btn){if(!window.tcdMail){toast('Connect Gmail first');return}try{await loadArchive()}catch(e){}await mlReloadLabels();const L=mlMoveList();if(!L.length){toast('All your labels are already in the right folders');mlMoveCount();return}let n=0;if(btn)btn.disabled=true;
  for(const t of L){if(btn)btn.textContent='Moving '+(n+1)+' of '+L.length+'…';try{if(await mlPromote(t,true))n++}catch(e){}await new Promise(r=>setTimeout(r,250))}
