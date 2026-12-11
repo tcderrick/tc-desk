@@ -469,6 +469,7 @@ async function importFull(box, id, hit, extra) {
     if (ours) rec.done = { by: 'Sent by the team', at: Date.now(), auto: true }; } catch (e) { console.warn('ours', e.message); }
   Object.assign(rec, extra.rec || {});
   await db.doc('fmail/' + id).set(rec);
+  try { await ruleFanout(box, hit.id, hd, mid0); } catch (e) { console.warn('fanout', e.message); }
   // Keep the team inbox clean: once filed, take the copy out of the Inbox (it stays in All Mail / Sent and on the deal).
   if (!extra.rec || !extra.rec.login) { try { await fmSkipInbox(box, id, rec, hd); } catch (e) { console.warn('skip inbox', e.message); } }
   return { rec, addr: hit.addr };
@@ -818,17 +819,45 @@ async function eodDaily(cfg) {
 /* Drafts used to get filed while being written (Gmail saves a new copy every few seconds). Each hour, any filed email
    from the team mailbox in the last 3 days that is still a draft, or was replaced and no longer exists, is removed. */
 async function fmDraftSweep(cfg) {
-  const ref = db.doc('srv/fmsweep'); const st = (await ref.get()).data() || {}; if (Date.now() - (st.at || 0) < 60 * 60e3) return;
-  await ref.set({ at: Date.now() });
-  const box = mailboxOf(cfg); if (!box) return; let n = 0;
-  const snap = await db.collection('fmail').where('at', '>=', Date.now() - 3 * 864e5).get();
+  const ref = db.doc('srv/fmsweep'); const st = (await ref.get()).data() || {}; if (st.fix1 && Date.now() - (st.at || 0) < 60 * 60e3) return;
+  await ref.set({ at: Date.now() }, { merge: true });
+  const box = mailboxOf(cfg); if (!box) return; let n = 0, back = 0;
+  // A message's ID belongs to the mailbox it was read from, so each record is checked in its own mailbox (a teammate's, when they filed it).
+  const exists = async (mb, id) => { try { const m = await gmail(mb, `messages/${id}?format=minimal`); return (m.labelIds || []).includes('DRAFT') ? 'draft' : 'yes'; } catch (e) { return e.status === 404 ? 'gone' : 'unknown'; } };
+  const snap = await db.collection('fmail').where('at', '>=', Date.now() - (st.fix1 ? 3 : 30) * 864e5).get();
   for (const d of snap.docs) {
-    const r = dec(d.data()); if (!r || r.del || !String(r.from || '').toLowerCase().includes(box)) continue;
-    let gone = false;
-    try { const m = await gmail(box, `messages/${d.id}?format=minimal`); gone = (m.labelIds || []).includes('DRAFT'); } catch (e) { gone = e.status === 404; }
-    if (gone) { await d.ref.set({ del: true, delWhy: 'draft' }, { merge: true }); n++; }
+    const raw = d.data(); const r = dec(raw); if (!r) continue; const mb = String(r.login || box).toLowerCase();
+    const wasDraft = (r.del || raw.del) && (r.delWhy || raw.delWhy) === 'draft';
+    if (wasDraft) {
+      // put back the ones that were checked in the wrong mailbox and are real, sent emails
+      if (!r.login || mb === String(box).toLowerCase()) continue;
+      if ((await exists(mb, d.id)) === 'yes') { const x = Object.assign({}, r); delete x.del; delete x.delWhy; await d.ref.set(enc(clean(x))); back++; }
+      continue;
+    }
+    if (r.del || raw.del || !String(r.from || '').toLowerCase().includes(box)) continue;
+    const e = await exists(mb, d.id);
+    if (e === 'draft' || e === 'gone') { const x = Object.assign({}, r, { del: true, delWhy: 'draft' }); await d.ref.set(enc(clean(x))); n++; }
   }
-  await ref.set({ at: Date.now(), removed: n });
+  // one time: conversations filed in the last day and a half get followed in the other teammates' mailboxes too
+  let fan = 0;
+  if (!st.fix1) { const rec = snap.docs.map(d => dec(d.data())).filter(r => r && !r.del && r.login && r.msgid && r.tx && (r.at || 0) > Date.now() - 36 * 3600e3).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 80);
+    for (const r of rec) { try { await ruleFanout(r.login, r.tx, { from: r.from, to: r.to, cc: r.cc }, r.msgid); fan++; } catch (e) {} } }
+  await ref.set({ at: Date.now(), removed: n, restored: back, fanned: fan, fix1: true }, { merge: true });
+}
+/* When an email is filed from one teammate's mailbox, the other teammates on it get the same conversation followed in their own Gmail,
+   so a reply any of them sends from Gmail lands on the deal too (the conversation has a different ID in each mailbox). */
+async function ruleFanout(fromBox, txId, hd, mid) {
+  if (!mid || !txId) return;
+  if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) };
+  const on = [...new Set(splitList([hd.from, hd.to, hd.cc].filter(Boolean).join(',')).map(addrOf))].filter(a => a && a !== String(fromBox).toLowerCase() && _teamMails.set.has(a)).slice(0, 4);
+  for (const b of on) {
+    try {
+      const r = await gmail(b, 'messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + String(mid).replace(/[<>]/g, '')));
+      const m = (r.messages || [])[0]; if (!m || !m.threadId) continue;
+      const rref = db.doc('mailrule/' + (b + '_' + m.threadId).replace(/[^\w.@+-]/g, '_')); if ((await rref.get()).exists) continue;
+      await rref.set({ login: b, thread: m.threadId, tx: String(txId), by: 'team', at: Date.now(), subject: '', label: '' });
+    } catch (e) { console.warn('rule fanout', e.message); }
+  }
 }
 async function notify(items) {
   if (!items.length) return;
