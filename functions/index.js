@@ -523,8 +523,8 @@ function actDiff(b, a, L) {
   return out;
 }
 async function actWrite(id, b, a, col) {
-  const kind = a.kind === 'listing' ? 'listing' : 'transaction'; let items;
-  if (!b) items = col === 'archive' ? [{ k: 'status', t: 'Moved to the archive', key: 'status' }] : [{ k: 'new', t: kind === 'listing' ? 'New listing opened' : 'New transaction opened', key: 'new' }];
+  const kind = a.kind === 'listing' ? 'listing' : 'transaction'; const kname = await kindName(a.kind); let items;
+  if (!b) items = col === 'archive' ? [{ k: 'status', t: 'Moved to the archive', key: 'status' }] : [{ k: 'new', t: kname ? 'New ' + kname.toLowerCase() + ' opened' : kind === 'listing' ? 'New listing opened' : 'New transaction opened', key: 'new' }];
   else items = actDiff(b, a, await fieldLabels());
   if (!items.length) return;
   const now = Date.now(); const day = ptParts(new Date(now)).day; const by = String(a.lastBy || (b ? '' : a.createdBy) || '').slice(0, 80);
@@ -543,7 +543,7 @@ async function dealWritten(ev, col) {
   if (!b) {
     if (!fresh0) return; // restores and imports aren't news
     const docs = (await pushDocs('newdeal')).filter(x => notMe(x, a.createdBy)); if (!docs.length) return;
-    await pushSend(docs, { tx: id }, { title: (kind === 'listing' ? '🏡 New listing' : '📄 New transaction') + (a.createdBy ? ' · ' + a.createdBy : ''), body: [f.address, f.city].filter(Boolean).join(', ') || 'Untitled', tag: 'nd-' + id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}`);
+    await pushSend(docs, { tx: id }, { title: (await kindName(a.kind) ? '🗂 New ' + String(await kindName(a.kind)).toLowerCase() : kind === 'listing' ? '🏡 New listing' : '📄 New transaction') + (a.createdBy ? ' · ' + a.createdBy : ''), body: [f.address, f.city].filter(Boolean).join(', ') || 'Untitled', tag: 'nd-' + id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}`);
     return;
   }
   const had = new Map((b.dsign || []).map(d => [d.id, d]));
@@ -965,6 +965,8 @@ async function gmLabels(tok, login) {
   const L = (((await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels', { headers: { Authorization: 'Bearer ' + tok } })).json()).labels) || []).filter(l => l.type === 'user');
   _lblC[login] = { at: Date.now(), L }; return L;
 }
+// the name of one of the team's own sections ('' for transactions and listings)
+async function kindName(k) { if (!k || k === 'listing' || k === 'transaction') return ''; try { const kc = await setting('kinds'); return ((((kc || {}).extra) || []).find(x => x && x.k === k) || {}).one || 'Record'; } catch (e) { return 'Record'; } }
 async function mailPref(login) { const all = await setting('mailprefs').catch(() => ({})); const v = (all || {})[String(login || '').toLowerCase()]; return (v && typeof v === 'object') ? v : {}; }
 // each person's label folders by stage: new listings, transactions, closed, canceled/expired (set in Settings > My email, or found in their labels)
 const LBL_PAST = /(^z*|[^a-z])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([^a-z]|$)/i;
@@ -1011,6 +1013,16 @@ async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
   const L = await gmLabels(tok, login); const pref = await mailPref(login);
   const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
+  if (tx && tx.kind && tx.kind !== 'listing' && tx.kind !== 'transaction') { // your own sections: one folder per section, and the record's name as the label
+    const nm = String(f.address || '').replace(/\//g, '-').trim(); if (!nm) return '';
+    const hasL = n => L.find(l => l.name.toLowerCase() === String(n).toLowerCase());
+    const own0 = String((f.gmail_labels || {})[login] || '').trim(); if (own0 && hasL(own0)) return hasL(own0).name;
+    const kc = await setting('kinds').catch(() => ({})); const ke = (((kc || {}).extra) || []).find(x => x && x.k === tx.kind) || {};
+    const sfk = String((pref.sfold || {})[tx.kind + '|' + String(f.status || '')] || '').trim().replace(/\/+$/, '');
+    const folder = sfk || String(pref['kfold_' + tx.kind] || '').trim().replace(/\/+$/, '') || ke.many || (ke.one ? ke.one + 's' : '') || 'Records';
+    const hit = hasL(folder + '/' + nm) || L.find(l => l.name.split('/').pop().trim().toLowerCase() === nm.toLowerCase());
+    return hit ? hit.name : folder + '/' + nm;
+  }
   const { tparent, lparent, cparent, xparent } = lblFolders(L, pref);
   let twin = null; if (tx && tx.kind === 'listing' && f.tx_id) twin = await txFor(f.tx_id).catch(() => null);
   const stCfg = await setting('statuses').catch(() => ({}));
