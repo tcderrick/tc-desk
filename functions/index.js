@@ -441,6 +441,10 @@ async function importFull(box, id, hit, extra) {
   // the same email already filed on this deal (e.g. it reached the team mailbox too)
   const mid0 = String(hd['message-id'] || '').trim();
   if (mid0) { const dup = await db.collection('fmail').where('msgid', '==', mid0).limit(3).get(); if (dup.docs.some(d => { const x = dec(d.data()); return x.tx === hit.id && !x.del; })) return null; }
+  // an older copy filed without its Message-ID (the browser's backup filing): same deal, sender, subject and minute. Give it the ID and stop here.
+  try { const fa0 = addrOf(hd.from), sj0 = String(hd.subject || '').trim(), dt0 = +m.internalDate || 0; const nrm = v => String(v || '').replace(/&#39;|&quot;|&amp;|&lt;|&gt;/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 60); const sn0 = nrm(m.snippet);
+    if (fa0 && dt0) { const same = await db.collection('fmail').where('tx', '==', hit.id).get(); const tw = same.docs.find(d => { const x = dec(d.data()); return d.id !== id && !x.del && !x.msgid && addrOf(x.from) === fa0 && String(x.subject || '').trim() === sj0 && Math.abs((+x.date || 0) - dt0) < 3 * 60e3 && nrm(x.snippet) === sn0; });
+      if (tw) { if (mid0) { const x = dec(tw.data()); x.msgid = mid0; await tw.ref.set(enc(clean(x))); } return null; } } } catch (e) { console.warn('twin check', e.message); }
   const o = walk(m.payload, { html: '', text: '', atts: [] }); const atts = [];
   for (let i = 0; i < o.atts.length; i++) {
     const a = o.atts[i]; const meta = { name: a.name, type: a.type, size: a.size, n: 0 };
@@ -1109,7 +1113,7 @@ exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB'
   } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
 });
 // Archive / read / unread / trash in the writer's own Gmail (mailact/{id} = { login, thread, act }).
-exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB' }, async ev => {
+exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB', maxInstances: 10 }, async ev => {
   const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
   try {
     const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
