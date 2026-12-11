@@ -192,7 +192,7 @@ async function sendDoc(ref, cfg) {
     if (o.txId && r.thread) await sentTidy(r.box, r.id, r.thread, o.txId);
     for (let i = 0; i < (o.att || []).length; i++) for (let c = 0; c < (o.att[i].n || 0); c++) await db.doc(`outatt/${o.id}_${i}_${c}`).delete().catch(() => {});
     return true;
-  } catch (e) { o.st = 'failed'; o.err = e.message || 'Could not send'; await ref.set(enc(clean(o))); return false; }
+  } catch (e) { o.st = 'failed'; o.err = e.message || 'Could not send'; await ref.set(enc(clean(o))); try { await sendFailNotify(o); } catch (x) { console.warn('fail notice', x.message); } return false; }
 }
 async function sendDue(cfg) {
   const snap = await db.collection('outbox').where('st', '==', 'queued').get(); let n = 0;
@@ -1251,6 +1251,19 @@ exports.calSync = onDocumentCreated({ document: 'calsync/{id}', memory: '256MiB'
     if (!login || !r.tx || !(await isTeam(login))) throw new Error('Not a team account');
     let tok; try { tok = await mailToken(login, [CAL_SCOPE]); } catch (e) { throw new Error('Google Calendar access isn\'t turned on for TC Desk yet (add the calendar.events scope in Google Admin). ' + e.message); }
     const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }; const C = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+    if (r.act === 'dups' || r.act === 'dupfix') { // Settings › Calendar check: TC Desk events that are on this person's calendar more than once
+      const mine = new Set(); (await db.collection('calmap').where('login', '==', login).get()).docs.forEach(d => Object.values((d.data() || {}).ids || {}).forEach(id => mine.add(id)));
+      const tmin = new Date(Date.now() - 200 * 864e5).toISOString(), tmax = new Date(Date.now() + 500 * 864e5).toISOString(); let items = [], pt = '';
+      do { const u = `${C}?singleEvents=true&showDeleted=false&maxResults=2500&timeMin=${encodeURIComponent(tmin)}&timeMax=${encodeURIComponent(tmax)}&fields=${encodeURIComponent('nextPageToken,items(id,summary,description,start,status,created)')}` + (pt ? '&pageToken=' + encodeURIComponent(pt) : '');
+        const j = await (await fetch(u, { headers: H })).json(); if (j.error) throw new Error(j.error.message || 'Calendar error'); items = items.concat(j.items || []); pt = j.nextPageToken || ''; } while (pt && items.length < 12000);
+      const tcd = items.filter(e => e.status !== 'cancelled' && e.start && e.start.date && (mine.has(e.id) || /From TC Desk\s*$/.test(e.description || '')));
+      const g = {}; tcd.forEach(e => { const k = String(e.summary || '').trim().toLowerCase() + '|' + e.start.date; (g[k] = g[k] || []).push(e); });
+      const dups = Object.values(g).filter(L => L.length > 1).map(L => { L.sort((a, b) => (mine.has(b.id) ? 1 : 0) - (mine.has(a.id) ? 1 : 0) || String(a.created || '').localeCompare(String(b.created || ''))); return { title: L[0].summary || '', date: L[0].start.date, n: L.length, extra: L.slice(1).map(e => e.id) }; }).sort((a, b) => a.date < b.date ? -1 : 1);
+      let removed = 0;
+      if (r.act === 'dupfix') { const ok = new Set([].concat(...dups.map(d => d.extra))); for (const id of (r.ids || [])) { if (!ok.has(id)) continue; const rs = await fetch(`${C}/${encodeURIComponent(id)}?sendUpdates=none`, { method: 'DELETE', headers: H }); if (rs.ok || rs.status === 410) removed++; }
+        await ref.set({ done: Date.now(), dups: dups.filter(d => !d.extra.every(id => (r.ids || []).includes(id))), scanned: tcd.length, removed }, { merge: true }); return; }
+      await ref.set({ done: Date.now(), dups: dups.slice(0, 300), scanned: tcd.length }, { merge: true }); return;
+    }
     const mref = db.doc('calmap/' + (login + '_' + r.tx).replace(/[^\w.@+-]/g, '_')); const ids = Object.assign({}, ((await mref.get()).data() || {}).ids || {});
     const want = Array.isArray(r.events) ? r.events : []; const keep = new Set(); const att = (Array.isArray(r.att) ? r.att : []).map(String).filter(x => /@/.test(x)).map(email => ({ email }));
     for (const e of want) {
@@ -1731,4 +1744,13 @@ async function reqDocSweep() {
     if (k) { await b.commit(); n += k; }
   }
   await ref.set({ at: Date.now(), removed: n });
+}
+
+/* An Outbox email that could not be sent: say so in the deal's chat (which also sends the team's chat notification), or notify the sender's devices when it isn't on a deal. Once per email. */
+async function sendFailNotify(o) {
+  if (!o || !o.id) return; const mark = db.doc('srv/sf_' + String(o.id).replace(/[^\w.-]/g, '_')); if ((await mark.get()).exists) return; await mark.set({ at: Date.now() });
+  const subj = String(o.subject || o.name || 'an email').slice(0, 120); const why = String(o.err || 'Could not send').slice(0, 200);
+  if (o.txId) { const id = 'sf_' + String(o.id).replace(/[^\w.-]/g, '_'); await db.doc('chat/' + id).set({ txId: o.txId, by: 'TC Desk', byLogin: '', text: `⚠ An email didn't go out: "${subj}". ${why} Open the Outbox to fix it and send it again.`, at: Date.now(), sys: 1 }); return; }
+  const who = String(o.by || '').toLowerCase(); let docs = await pushDocs('chat'); const mineD = docs.filter(x => String(x.email || '').toLowerCase() === who); if (mineD.length) docs = mineD;
+  await pushSend(docs, { tx: '' }, { title: "⚠ An email didn't go out", body: subj + ' · ' + why, tag: 'sf-' + o.id }, `${APP_URL}/#v=outbox`);
 }
