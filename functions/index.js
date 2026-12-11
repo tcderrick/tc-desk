@@ -139,7 +139,7 @@ function buildMime({ from, to, cc, bcc, subject, html, text, files, replyTo }) {
   L.push(`Content-Type: multipart/related; boundary="${R}"`, '', `--${R}`, `Content-Type: multipart/alternative; boundary="${A}"`, '', `--${A}`,
     'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(b64(text || '')),
     `--${A}`, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(b64(html || '')), `--${A}--`);
-  imgs.forEach(im => L.push(`--${R}`, `Content-Type: ${im.type}`, 'Content-Transfer-Encoding: base64', `Content-ID: <${im.id}>`, 'Content-Disposition: inline', '', wrap76(im.data.replace(/\s+/g, ''))));
+  imgs.forEach((im, k) => { const fn = 'image' + (k + 1) + '.' + ((im.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') || 'png'); L.push(`--${R}`, `Content-Type: ${im.type}; name="${fn}"`, 'Content-Transfer-Encoding: base64', `Content-ID: <${im.id}>`, `Content-Disposition: inline; filename="${fn}"`, '', wrap76(im.data.replace(/\s+/g, ''))); });
   L.push(`--${R}--`);
   att.forEach(f => { const nm = String(f.name || 'file').replace(/["\r\n]/g, ''); const en = /[^\x20-\x7e]/.test(nm) ? `filename*=UTF-8''${encodeURIComponent(nm)}` : `filename="${nm}"`;
     L.push(`--${M}`, `Content-Type: ${f.type || 'application/octet-stream'}; name="${hdr(nm)}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; ${en}`, '', wrap76(String(f.data || '').replace(/\s+/g, ''))); });
@@ -222,12 +222,28 @@ const txt = s => { try { return Buffer.from(b64u(s), 'base64').toString('utf8');
 function walk(p, o) {
   if (!p) return o; const mt = (p.mimeType || '').toLowerCase(); const hd = {}; (p.headers || []).forEach(h => hd[h.name.toLowerCase()] = h.value);
   const disp = (hd['content-disposition'] || '').toLowerCase();
+  // small pictures placed inside the message (signatures, logos): remembered so the stored copy can show them
+  if (/^image\//.test(mt) && hd['content-id'] && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 200000 && (/^inline/.test(disp) || !p.filename)) (o.inl = o.inl || []).push({ cid: String(hd['content-id']).replace(/[<>\s]/g, ''), type: mt, aid: p.body.attachmentId || '', data: p.body.data || '' });
   if (p.filename && p.body && (p.body.attachmentId || p.body.data)) {
     const inlineImg = /^inline/.test(disp) && hd['content-id'] && /^image\//.test(mt) && (p.body.size || 0) < 200000;
     if (!inlineImg) o.atts.push({ name: p.filename, type: mt, size: p.body.size || 0, aid: p.body.attachmentId || '', data: p.body.data || '' });
   } else if (mt === 'text/html' && p.body && p.body.data && !o.html) o.html = txt(p.body.data);
   else if (mt === 'text/plain' && p.body && p.body.data && !o.text) o.text = txt(p.body.data);
   (p.parts || []).forEach(x => walk(x, o)); return o;
+}
+// Put small in-message pictures into the stored HTML itself, so File email shows them to the whole team.
+async function inlineCids(box, id, o, html) {
+  if (!html || !/cid:/i.test(html) || !(o.inl || []).length) return html;
+  let budget = 600000 - html.length;
+  for (const im of o.inl) {
+    try {
+      const esc = im.cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); if (!new RegExp('cid:' + esc, 'i').test(html)) continue;
+      let d = im.data; if (!d && im.aid) d = (await gmail(box, `messages/${id}/attachments/${im.aid}`)).data;
+      d = b64u(d || '').replace(/\s+/g, ''); if (!d || d.length > budget) continue;
+      budget -= d.length; html = html.replace(new RegExp('cid:' + esc, 'gi'), 'data:' + im.type + ';base64,' + d);
+    } catch (e) { console.warn('inline image', e.message); }
+  }
+  return html;
 }
 function boxRe(box) {
   const i = box.indexOf('@'); const q = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -432,7 +448,7 @@ async function importFull(box, id, hit, extra) {
     } catch (e) { meta.big = true; }
     atts.push(meta);
   }
-  let html = o.html, text = o.text; if (html.length > 700000) html = ''; if (text.length > 300000) text = text.slice(0, 300000);
+  let html = o.html, text = o.text; try { html = await inlineCids(box, id, o, html); } catch (e) {} if (html.length > 700000) html = ''; if (text.length > 300000) text = text.slice(0, 300000);
   await db.doc('fmbody/' + id).set({ html, text });
   const unq = s => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   const rec = { id, tx: hit.id, thread: m.threadId || '', from: hd.from || '', to: hd.to || '', cc: hd.cc || '', subject: hd.subject || '(no subject)',
