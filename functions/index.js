@@ -1576,7 +1576,7 @@ function cdListHtml(items, day, done) {
   const text = G.filter(g => g[2].length).map(g => g[0] + ':\n' + g[2].map(i => '- ' + i.label + ' ' + when(i)).join('\n')).join('\n\n');
   const D = (Array.isArray(done) ? done : []).filter(i => i && i.label); if (!D.length) return { html, text };
   const dw = i => (i.w === 'waived' ? 'waived' : 'completed') + (i.on ? ' ' + fm(i.on) : '');
-  return { html: html + `<p style="margin:12px 0 2px"><b style="color:#027a48">Completed</b></p><ul style="margin-top:2px">${D.map(i => `<li style="margin:4px 0;color:#475467"><b>${esc2(i.label)}</b> ${dw(i)}</li>`).join('')}</ul>`, text: text + '\n\nCompleted:\n' + D.map(i => '- ' + i.label + ' ' + dw(i)).join('\n') };
+  return { html: html + `<p style="margin:12px 0 2px"><b style="color:#027a48">Completed</b></p><ul style="margin-top:2px">${D.map(i => `<li style="margin:4px 0;color:#667085"><s>${esc2(i.label)}</s> <span style="font-size:12px">${dw(i)}</span></li>`).join('')}</ul>`, text: text + '\n\nCompleted:\n' + D.map(i => '- ' + i.label + ' ' + dw(i)).join('\n') };
 }
 const _cdScan = {};
 async function cdDaily(cfg) {
