@@ -3597,7 +3597,7 @@ const stShown=(k,cur)=>stDefs(k).filter(d=>!d.hide||d.v===cur).map(d=>d.v);
 const anOK=()=>!window.TCD_WS&&(!window.TCD_HOSTED||!!window.TCD_HOSTED.admin);
 const EXP_CATS=['Software & subscriptions','Marketing','Office & supplies','Mileage & travel','Fees & licenses','Education','Meals','Contractors','Other'];
 S.an=Object.assign({yr:String(new Date().getFullYear()),kind:'transaction'},LS.an||{});
-function anLoad(){if(S._finW||!db||!anOK())return;S._finW=1;S.fin=S.fin||[];try{db.collection('fin').onSnapshot(sn=>{S.fin=sn.docs.map(d=>Object.assign(d.data(),{id:d.id}));if(S.view==='analytics'&&!document.querySelector('.modal:not(.hidden) input:focus'))renderAnalytics(true)},e=>{console.warn('fin',e);S._finErr=e&&e.code||'error';if(S.view==='analytics')renderAnalytics(true)})}catch(e){S._finErr='error'}}
+function anLoad(){if(S._finW||!db||!anOK())return;S._finW=1;S.fin=S.fin||[];try{db.collection('fin').onSnapshot(sn=>{S.fin=sn.docs.map(d=>Object.assign(d.data(),{id:d.id}));if(S.view==='analytics'&&!document.querySelector('.modal:not(.hidden) input:focus'))anRedrawSoon()},e=>{console.warn('fin',e);S._finErr=e&&e.code||'error';if(S.view==='analytics')renderAnalytics(true)})}catch(e){S._finErr='error'}}
 const finGet=id=>(S.fin||[]).find(x=>x.id===id);
 const finSave=o=>{const L=S.fin||[];const i=L.findIndex(x=>x.id===o.id);if(i>=0)L[i]=o;else L.push(o);S.fin=L;return db.collection('fin').doc(o.id).set(o)};
 const finDel=id=>{S.fin=(S.fin||[]).filter(x=>x.id!==id);return db.collection('fin').doc(id).delete()};
