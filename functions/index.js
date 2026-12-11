@@ -985,12 +985,15 @@ function lblFolders(L, pref) {
   return { tparent, lparent, cparent, xparent };
 }
 // which stage a deal is in, for its label: 'x' canceled/expired, 'c' closed, 'l' listing, 't' transaction
-function lblStage(tx, twin) {
+// the status's group from the team's Statuses setting (built-ins default as below)
+const ST_BASE_G = { transaction: { Open: 'open', 'Clear To Close': 'open', Closed: 'closed', Compliance: 'closed', 'Awaiting Payment': 'closed', Completed: 'closed', Holding: 'hold', Canceled: 'cancel' }, listing: { Incomplete: 'open', 'First Look': 'open', Active: 'open', Pending: 'hold', Closed: 'closed', Completed: 'closed', Holding: 'hold', Expired: 'cancel', Canceled: 'cancel' } };
+function stGroupOf(cfg, kind, v) { kind = kind === 'listing' ? 'listing' : 'transaction'; if (v === 'Archived') return 'closed'; const L = (cfg || {})[kind]; const o = Array.isArray(L) && L.find(x => x && x.v === v); if (o && o.g) return o.g; return ST_BASE_G[kind][v] || (/^cancel+ed$/i.test(v) ? 'cancel' : 'open'); }
+function lblStage(tx, twin, cfg) {
   const st = t => String(((t && t.f) || {}).status || '');
-  if (tx && tx.kind === 'listing' && twin && !/^(Canceled|Cancelled)$/i.test(st(twin))) tx = twin; // a listing that became a transaction follows the transaction
-  const s = st(tx);
-  if (/^(Canceled|Cancelled|Expired)$/i.test(s)) return 'x';
-  if (/^(Archived|Closed|Completed|Awaiting Payment)$/i.test(s) || (tx && tx.vault)) return 'c';
+  if (tx && tx.kind === 'listing' && twin && stGroupOf(cfg, twin.kind, st(twin)) !== 'cancel') tx = twin; // a listing that became a transaction follows the transaction
+  const s = st(tx); const g = s === 'Archived' ? (((tx && tx.f) || {}).canceled_on ? 'cancel' : 'closed') : stGroupOf(cfg, tx && tx.kind, s);
+  if (g === 'cancel') return 'x';
+  if (g === 'closed' || (tx && tx.vault)) return 'c';
   return tx && tx.kind === 'listing' ? 'l' : 't';
 }
 async function lblMove(tok, login, L, old, parent) {
@@ -1010,10 +1013,14 @@ async function ownLabel(tok, login, tx, parentCfg) {
   const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
   const { tparent, lparent, cparent, xparent } = lblFolders(L, pref);
   let twin = null; if (tx && tx.kind === 'listing' && f.tx_id) twin = await txFor(f.tx_id).catch(() => null);
-  const stage = lblStage(tx, twin);
+  const stCfg = await setting('statuses').catch(() => ({}));
+  const stage = lblStage(tx, twin, stCfg);
   const fin = stage === 'c' || stage === 'x';
-  const want = stage === 'x' ? xparent : stage === 'c' ? cparent : stage === 'l' && lparent && lparent !== tparent ? lparent : tparent;
-  const managed = new Set([tparent, lparent, cparent, xparent].filter(Boolean));
+  // this person's own folder for the deal's exact status, if they set one
+  const sfold = pref.sfold || {}; const sd = (tx && tx.kind === 'listing' && twin && stage !== 'l') ? twin : tx;
+  const sf = String(sfold[((sd && sd.kind) === 'listing' ? 'listing' : 'transaction') + '|' + String(((sd && sd.f) || {}).status || '')] || '').trim().replace(/\/+$/, '');
+  const want = sf || (stage === 'x' ? xparent : stage === 'c' ? cparent : stage === 'l' && lparent && lparent !== tparent ? lparent : tparent);
+  const managed = new Set([tparent, lparent, cparent, xparent].concat(Object.values(sfold).map(v => String(v || '').trim().replace(/\/+$/, ''))).filter(Boolean));
   const move = pref.move !== false;
   const has = n => L.find(l => l.name.toLowerCase() === String(n).toLowerCase());
   // the deal's label: the one this person picked if it still exists, otherwise the best match by street number and name

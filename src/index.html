@@ -1212,7 +1212,18 @@ html.dark .pill.xreq{background:#3a2a10;color:#fdb022;border-color:#7a4b0c}
 @media (hover:none){.mllgo{opacity:.7}}
 .fmsys{font-size:12px;color:var(--mut,#667085);padding:4px 2px;border-left:2px solid var(--line,#e4e7ec);padding-left:8px;margin:4px 0}
 .fmsys b{color:inherit;font-weight:600}
+.stcols,.sfcols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:760px){.stcols,.sfcols{grid-template-columns:1fr}}
+.stro{display:flex;gap:6px;align-items:center;margin:0 0 5px}
+.stro .stnm{flex:1;min-width:0}
+.stro select{width:110px;flex:none}.stro .ib{flex:none;padding:2px 4px}.stro .stnm{min-width:110px}
+.stro .stn{width:28px;text-align:right;flex:none}
+.stro.sthid .stnm{opacity:.55}
+.sfr{display:flex!important;gap:8px;align-items:center;margin:0 0 5px}
+.sfr>span{width:120px;flex:none;font-size:13px}
+.sfr input{flex:1;min-width:0}
 /*DARK*/
+
 
 
 
