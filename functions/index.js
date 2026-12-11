@@ -737,7 +737,8 @@ async function eodBuild(day, since, until) {
     const c = pN[k] = pN[k] || { n: 0, by: {}, at: 0 }; c.n++; if (m.by) c.by[m.by] = 1; c.at = Math.max(c.at, m.at); });
   Object.entries(pN).forEach(([k, c]) => { const [id, dir] = k.split('|'); add(id, { k: 'portal', t: dir === 'in' ? `${c.n} portal message${c.n === 1 ? '' : 's'} from ${Object.keys(c.by).join(', ') || 'the agent'}` : `${c.n} portal repl${c.n === 1 ? 'y' : 'ies'} sent`, by: dir === 'in' ? '' : Object.keys(c.by).join(', '), at: c.at, n: c.n }); });
   for (const id of Object.keys(per)) { for (const c of ['transactions', 'archive']) { const d = await db.doc(c + '/' + id).get(); if (d.exists) { tx[id] = dec(d.data()); break; } } }
-  const agentOf = t => { const f = (t && t.f) || {}; return String((t && t.kind === 'listing' || f.side === 'Seller' ? f.la_name : f.ba_name) || (f.side === 'Dual' ? f.la_name : '') || '').trim() || 'No agent'; };
+  const KN0 = {}; try { const kc0 = await setting('kinds'); (((kc0 || {}).extra) || []).forEach(x => { if (x && x.k) KN0[x.k] = x.many || x.one || 'Other'; }); } catch (e) {}
+  const agentOf = t => { const f = (t && t.f) || {}; if (t && t.kind && t.kind !== 'listing' && t.kind !== 'transaction') return KN0[t.kind] || 'Other'; return String((t && t.kind === 'listing' || f.side === 'Seller' ? f.la_name : f.ba_name) || (f.side === 'Dual' ? f.la_name : '') || '').trim() || 'No agent'; };
   const groups = {}; const tot = { files: 0, items: 0, task: 0, email: 0, fmail: 0, chat: 0, portal: 0, date: 0, doc: 0 }; const people = {};
   Object.entries(per).forEach(([id, L]) => {
     // keep the last of repeated changes (a date changed twice), and merge field edits into one line
