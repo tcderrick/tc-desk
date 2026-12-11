@@ -6,7 +6,7 @@ const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
 const pt = t => t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 const nm = v => String(v || '').replace(/<[^>]*>/g, '').replace(/\S+@\S+/g, '[addr]').trim().slice(0, 24);
 (async () => {
-  const txs = (await db.collection('transactions').get()).docs.map(d => dec(d.data())).filter(t => /1547 solitude/i.test(String((t.f || {}).address || '')));
+  const txs = (await db.collection('transactions').get()).docs.map(d => Object.assign({}, dec(d.data()), { id: d.id })).filter(t => /1547 solitude/i.test(String((t.f || {}).address || '')));
   for (const t of txs) {
     const snap = await db.collection('fmail').where('tx', '==', t.id).get();
     const L = snap.docs.map(d => dec(d.data())).filter(x => !x.del && /waiting on signatures/i.test(String(x.subject || ''))).sort((a, b) => (a.date || 0) - (b.date || 0));
