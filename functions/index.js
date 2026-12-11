@@ -16,7 +16,17 @@ const APP_URL = 'https://app.derrick.club';
 const SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.readonly'];
 const ADMINS = String(process.env.ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
-setGlobalOptions({ region: 'us-west2', serviceAccount: SA, maxInstances: 3, cpu: 'gcf_gen1' }) // cpu sized to memory (a 256MB job gets a slice of a CPU, not a whole one): same speed for these small jobs, a fraction of the cost;
+setGlobalOptions({ region: 'us-west2', serviceAccount: SA, maxInstances: 3, cpu: 'gcf_gen1' });
+// Gmail, Calendar and Drive sometimes answer 429 or 503 when several things happen at once. Wait a moment and try again (up to 3 times).
+const _fetch0 = globalThis.fetch;
+globalThis.fetch = async (u, o) => {
+  const g = /googleapis\.com/.test(String(u)); const reusable = !o || o.body == null || typeof o.body === 'string' || Buffer.isBuffer(o.body);
+  for (let i = 0; ; i++) {
+    const r = await _fetch0(u, o);
+    if (!g || !reusable || i >= 3 || (r.status !== 429 && r.status !== 503)) return r;
+    await new Promise(z => setTimeout(z, 700 * Math.pow(2, i) + Math.floor(Math.random() * 400)));
+  }
+} // cpu sized to memory (a 256MB job gets a slice of a CPU, not a whole one): same speed for these small jobs, a fraction of the cost;
 
 /* ---------- helpers ---------- */
 const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
@@ -321,7 +331,7 @@ async function teamArchive(a, skip, markRead) {
     } catch (e) { /* not a Google Workspace mailbox, or no access */ }
   }
 }
-exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB' }, async ev => {
+const _fmDone = (async ev => {
   const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
   const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!b || !a || a.del) return; // new mail is handled when it's filed
@@ -1244,12 +1254,12 @@ exports.calSync = onDocumentCreated({ document: 'calsync/{id}', memory: '256MiB'
     const want = Array.isArray(r.events) ? r.events : []; const keep = new Set(); const att = (Array.isArray(r.att) ? r.att : []).map(String).filter(x => /@/.test(x)).map(email => ({ email }));
     for (const e of want) {
       keep.add(e.key);
-      const body = { summary: e.title, description: e.desc, location: e.loc, start: { date: e.d }, end: { date: e.end }, attendees: att, transparency: 'transparent', guestsCanModify: false, reminders: { useDefault: true } };
+      const body = { summary: e.title, description: e.desc, location: e.loc, start: { date: e.d }, end: { date: e.end }, attendees: att, transparency: 'transparent', guestsCanModify: false };
       let res = null;
       if (ids[e.key]) { res = await fetch(`${C}/${ids[e.key]}?sendUpdates=all`, { method: 'PATCH', headers: H, body: JSON.stringify(body) }); if (res.status === 404 || res.status === 410) delete ids[e.key]; else { const j0 = await res.clone().json().catch(() => ({})); if (j0.status === 'cancelled') delete ids[e.key]; } }
-      if (!ids[e.key]) res = await fetch(`${C}?sendUpdates=all`, { method: 'POST', headers: H, body: JSON.stringify(body) });
+      if (!ids[e.key]) { res = await fetch(`${C}?sendUpdates=all`, { method: 'POST', headers: H, body: JSON.stringify(Object.assign({}, body, { reminders: { useDefault: true } })) }); if (!res.ok && res.status === 400) res = await fetch(`${C}?sendUpdates=all`, { method: 'POST', headers: H, body: JSON.stringify(body) }); }
       if (!res.ok) { let m = ''; try { m = (await res.json()).error.message; } catch (x) {} throw new Error(m || 'Calendar ' + res.status); }
-      const j = await res.json(); ids[e.key] = j.id;
+      const j = await res.json(); ids[e.key] = j.id; await mref.set({ login, tx: r.tx, ids, at: Date.now() }).catch(() => {}); // saved as we go, so a later failure can't make this event twice
     }
     for (const k of Object.keys(ids)) if (!keep.has(k)) { await fetch(`${C}/${ids[k]}?sendUpdates=all`, { method: 'DELETE', headers: H }).catch(() => {}); delete ids[k]; }
     await mref.set({ login, tx: r.tx, ids, at: Date.now() });
@@ -1371,7 +1381,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await snoozeSweep(); } catch (e) { console.error('snooze', e.message); }
   try { await schedSweep(); } catch (e) { console.error('sched', e.message); }
   try { await postSweep(); } catch (e) { console.error('post', e.message); }
-  try { await oooSweep(); } catch (e) { console.error('ooo', e.message); }
+  try { await oooSweep(); } catch (e) { console.error('ooo', e.message); }   try { await reqDocSweep(); } catch (e) { console.error('request sweep', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
@@ -1502,7 +1512,7 @@ async function sdDaily(cfg) {
 }
 
 /* ---------- @mentions in a file email's team chat ---------- */
-exports.fmMention = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB' }, async ev => {
+const _fmMention = (async ev => {
   const before = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : {};
   const after = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!after || after.del) return;
@@ -1702,4 +1712,22 @@ async function chatReply(box, id, tok) {
   const tname = team && ((/^\s*"?([^"<]*?)"?\s*</.exec(hd.from || '') || [])[1] || team);
   await db.doc('pchat/em_' + id).set({ id: 'em_' + id, txId: k.txId, email: k.email, pid: k.pid, from: team ? 'team' : 'client', by: (team ? tname : name).trim(), text: body, at: +m.internalDate || Date.now(), viaEmail: true });
   return n ? { atts: n } : 'done';
+}
+
+/* Every change to a file email: the done / assigned handling in Gmail, and @mention notifications. One function for both. */
+exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB', maxInstances: 10 }, async ev => {
+  const R = await Promise.allSettled([_fmDone(ev), _fmMention(ev)]);
+  R.forEach(x => { if (x.status === 'rejected') console.error('file email change', x.reason && x.reason.message); });
+});
+
+/* Finished request records (file this email, mark it read, sync the calendar…) are removed after a week. */
+async function reqDocSweep() {
+  const ref = db.doc('srv/reqsweep'); const st = (await ref.get()).data() || {}; if (Date.now() - (st.at || 0) < 60 * 60e3) return;
+  const old = Date.now() - 7 * 864e5; let n = 0;
+  for (const c of ['mailfile', 'mailact', 'calsync', 'pushtest']) {
+    const sn = await db.collection(c).select().limit(300).get(); const b = db.batch(); let k = 0;
+    sn.docs.forEach(d => { if (d.createTime && d.createTime.toMillis() < old) { b.delete(d.ref); k++; } });
+    if (k) { await b.commit(); n += k; }
+  }
+  await ref.set({ at: Date.now(), removed: n });
 }
