@@ -966,40 +966,73 @@ async function gmLabels(tok, login) {
   _lblC[login] = { at: Date.now(), L }; return L;
 }
 async function mailPref(login) { const all = await setting('mailprefs').catch(() => ({})); const v = (all || {})[String(login || '').toLowerCase()]; return (v && typeof v === 'object') ? v : {}; }
+// each person's label folders by stage: new listings, transactions, closed, canceled/expired (set in Settings > My email, or found in their labels)
+const LBL_PAST = /(^z*|[^a-z])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([^a-z]|$)/i;
+const LBL_X = /cancel|expired|dead|withdrawn/i;
+function lblFolders(L, pref) {
+  const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
+  const clean = v => String(v || '').trim().replace(/\/+$/, '');
+  const LST = /listing/i; const cnt = {}, lcnt = {}, ccnt = {}, xcnt = {};
+  L.forEach(l => { const fo = par(l.name); if (!fo) return; const leaf = l.name.slice(fo.length + 1);
+    if (LBL_PAST.test(fo)) { (LBL_X.test(fo) ? xcnt : ccnt)[fo] = ((LBL_X.test(fo) ? xcnt : ccnt)[fo] || 0) + 1; return; }
+    if (LST.test(fo)) { lcnt[fo] = (lcnt[fo] || 0) + 1; return; }
+    if (/(^|\s)\d+[a-z]?(\s|$)/i.test(leaf)) cnt[fo] = (cnt[fo] || 0) + 1; });
+  const top = o => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
+  const tparent = clean(pref.parent) || top(cnt) || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
+  const lparent = clean(pref.lparent) || top(lcnt) || ((L.find(l => !l.name.includes('/') && LST.test(l.name) && !LBL_PAST.test(l.name)) || {}).name || '');
+  const cparent = clean(pref.cparent) || top(ccnt);
+  const xparent = clean(pref.xparent) || top(xcnt) || cparent;
+  return { tparent, lparent, cparent, xparent };
+}
+// which stage a deal is in, for its label: 'x' canceled/expired, 'c' closed, 'l' listing, 't' transaction
+function lblStage(tx, twin) {
+  const st = t => String(((t && t.f) || {}).status || '');
+  if (tx && tx.kind === 'listing' && twin && !/^(Canceled|Cancelled)$/i.test(st(twin))) tx = twin; // a listing that became a transaction follows the transaction
+  const s = st(tx);
+  if (/^(Canceled|Cancelled|Expired)$/i.test(s)) return 'x';
+  if (/^(Archived|Closed|Completed|Awaiting Payment)$/i.test(s) || (tx && tx.vault)) return 'c';
+  return tx && tx.kind === 'listing' ? 'l' : 't';
+}
+async function lblMove(tok, login, L, old, parent) {
+  const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
+  const nm = parent + '/' + old.name.split('/').pop();
+  const ex = L.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (ex) return ex.name;
+  const c = {}; L.forEach(x => { if (par(x.name) === parent && x.color && x.color.backgroundColor) { const k = x.color.backgroundColor + '|' + (x.color.textColor || '#ffffff'); c[k] = (c[k] || 0) + 1; } }); const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+  const body = { name: nm }; if (k) { const [bg, fg] = k.split('|'); body.color = { backgroundColor: bg, textColor: fg }; }
+  try { const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels/' + encodeURIComponent(old.id), { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) return null;
+    delete _lblC[login]; const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; Object.keys(map).forEach(x => { if (x.startsWith(login + '|')) delete map[x]; }); await ref.set({ names: map }, { merge: false }).catch(() => {});
+    return nm; } catch (e) { console.warn('label move', e.message); return null; }
+}
 async function ownLabel(tok, login, tx, parentCfg) {
   login = String(login || '').toLowerCase(); const f = (tx && tx.f) || {};
   const L = await gmLabels(tok, login); const pref = await mailPref(login);
-  const PAST = /(^z*|[^a-z])(archive[sd]?|old|closed|done|past|dead|cancel+ed|expired|sold)([^a-z]|$)/i; // folders for finished deals are never where new labels go
-  const LST = /listing/i;
-  const cnt = {}, lcnt = {}; L.forEach(l => { const i = l.name.lastIndexOf('/'); if (i <= 0) return; const fo = l.name.slice(0, i); if (PAST.test(fo)) return; if (LST.test(fo)) { lcnt[fo] = (lcnt[fo] || 0) + 1; return; } if (/(^|\s)\d+[a-z]?(\s|$)/i.test(l.name.slice(i + 1))) cnt[fo] = (cnt[fo] || 0) + 1; });
-  const mine = Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || '';
-  const tparent = String(pref.parent || '').trim().replace(/\/+$/, '') || mine || (L.some(l => l.name === '..Property Files') ? '..Property Files' : '');
-  const lparent = String(pref.lparent || '').trim().replace(/\/+$/, '') || Object.keys(lcnt).sort((x, y) => lcnt[y] - lcnt[x])[0] || ((L.find(l => !l.name.includes('/') && LST.test(l.name) && !PAST.test(l.name)) || {}).name || '');
   const par = n => { const i = String(n).lastIndexOf('/'); return i > 0 ? String(n).slice(0, i) : ''; };
-  // a listing keeps its label in the listing folder until the client side links it to a transaction (then its own label points at the transaction folder)
-  const isList = tx && tx.kind === 'listing' && lparent && lparent !== tparent;
+  const { tparent, lparent, cparent, xparent } = lblFolders(L, pref);
+  let twin = null; if (tx && tx.kind === 'listing' && f.tx_id) twin = await txFor(f.tx_id).catch(() => null);
+  const stage = lblStage(tx, twin);
+  const fin = stage === 'c' || stage === 'x';
+  const want = stage === 'x' ? xparent : stage === 'c' ? cparent : stage === 'l' && lparent && lparent !== tparent ? lparent : tparent;
+  const managed = new Set([tparent, lparent, cparent, xparent].filter(Boolean));
+  const move = pref.move !== false;
+  const has = n => L.find(l => l.name.toLowerCase() === String(n).toLowerCase());
+  // the deal's label: the one this person picked if it still exists, otherwise the best match by street number and name
   const ownPick = String((f.gmail_labels || {})[login] || '').trim();
-  const parent = isList && !(ownPick && par(ownPick) === tparent) ? lparent : tparent;
-  // the label this person picked for the deal, as long as it sits in their own folder
-  // a finished deal (archived, closed, canceled, expired) keeps whatever label it already has, even in Cancelled/Archives, and never gets a new one
-  const fin = !!(tx && (tx.vault || /^(Archived|Closed|Completed|Canceled|Cancelled|Expired|Awaiting Payment)$/i.test(String(f.status || ''))));
-  const has = n => !L.length || L.some(l => l.name.toLowerCase() === String(n).toLowerCase());
-  // the label this person picked for the deal, as long as it still exists in their Gmail (a renamed or moved label falls through to the search below) and sits in their own folder
-  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && has(own) && (fin || (!PAST.test(par(own)) && (!parent || !par(own) || par(own) === parent)))) return own;
-  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return (fin && !has(own)) ? '' : (own || '');
-  const num = mm[1].toLowerCase();
-  const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
-  const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
-  if (fin) { const h = hits.find(l => PAST.test(par(l.name))) || hits.find(l => parent && par(l.name) === parent) || hits[0]; return h ? h.name : ''; }
-  const inMine = hits.find(l => parent && par(l.name) === parent); if (inMine) return inMine.name;
-  // a transaction whose only label is still in the listing folder: move it over and give it the transaction folder's color
-  if (!isList && lparent && parent && lparent !== parent) { const old = hits.find(l => par(l.name) === lparent);
-    if (old) { try { const nm = parent + '/' + old.name.split('/').pop(); const c = {}; L.forEach(x => { if (par(x.name) === parent && x.color && x.color.backgroundColor) { const k = x.color.backgroundColor + '|' + (x.color.textColor || '#ffffff'); c[k] = (c[k] || 0) + 1; } }); const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
-      const body = { name: nm }; if (k) { const [bg, fg] = k.split('|'); body.color = { backgroundColor: bg, textColor: fg }; }
-      const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/labels/' + encodeURIComponent(old.id), { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (r.ok) { delete _lblC[login]; const ref = db.doc('srv/gmlabel'); const st = (await ref.get()).data() || {}; const map = st.names || {}; Object.keys(map).forEach(x => { if (x.startsWith(login + '|')) delete map[x]; }); await ref.set({ names: map }, { merge: false }).catch(() => {}); return nm; } } catch (e) { console.warn('label move', e.message); } } }
-  if (!parent) { const nested = hits.find(l => l.name.includes('/')); if (nested) return nested.name; if (hits[0]) return hits[0].name; }
-  const nm = svLblFmt(a); return parent ? parent + '/' + nm : nm;
+  let cur = ownPick && has(ownPick) && (fin || !LBL_PAST.test(par(ownPick))) ? has(ownPick) : null;
+  if (!cur) { const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a);
+    if (mm) { const num = mm[1].toLowerCase(); const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
+      const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
+      const okHit = l => fin || !LBL_PAST.test(par(l.name));
+      cur = hits.find(l => want && par(l.name) === want) || hits.find(l => okHit(l) && managed.has(par(l.name))) || hits.find(l => okHit(l) && l.name.includes('/')) || hits.find(okHit) || null; } }
+  if (cur) {
+    if (!want || par(cur.name) === want) return cur.name;
+    // move it to the folder for the deal's stage, but only out of this person's own stage folders (labels kept anywhere else are left alone)
+    if (move && managed.has(par(cur.name))) { const nm = await lblMove(tok, login, L, cur, want); if (nm) return nm; }
+    return cur.name;
+  }
+  if (fin) return ''; // a finished deal never gets a brand-new label
+  const a = String(f.address || '').split(',')[0].trim(); if (!/^\d/.test(a)) return '';
+  const nm = svLblFmt(a); return want ? want + '/' + nm : nm;
 }
 async function mailLabel(login, thread, txId, name) {
   // the deal's own Gmail label (picked in the Email tab, or matched to one you already have) wins over the setting
