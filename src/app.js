@@ -1974,12 +1974,14 @@ function tkHubData(){const K=S.tk.kind;const D=(S.tx||[]).filter(t=>kindOf(t)===
  try{cdrReviews().forEach(o=>{if(kindOf(o.tx)===K)rv.push(o)})}catch(e){}
  cd.sort((a,b)=>a.r.d<b.r.d?-1:a.r.d>b.r.d?1:0);tk.sort((a,b)=>a.r.d<b.r.d?-1:a.r.d>b.r.d?1:0);ds.sort((a,b)=>a.o-b.o);fm.sort((a,b)=>(b.men-a.men)||(b.un-a.un)||((b.th.date||0)-(a.th.date||0)));
  return {cd,tk,ds,docs,fm,rv,addr}}
+const hubOrder=()=>{const all=HUB_SECS.map(x=>x[0]);const def=['rv','cd','tk','ds','docs','fm'];const o=(Array.isArray(S.tk.hubOrd)?S.tk.hubOrd:def).filter(k=>all.includes(k));def.forEach(k=>{if(!o.includes(k))o.push(k)});return o};
+const hubMv=k=>`<span class="hubmv"><button class="ib" data-hubmv="${k}|-1" title="Move this section up">↑</button><button class="ib" data-hubmv="${k}|1" title="Move this section down">↓</button></span>`;
 function tkHub(){const H=tkHubData();const F=S.tk.hubF||'all';const who=S.tk.hubWho||'';const addr=H.addr;const go=(t,tab,extra)=>`data-hubgo="${t.id}|${tab}|${esc(extra||'')}"`;
  const tkL=who?H.tk.filter(x=>x.r.who===who||x.r.who==='*'||(!x.r.who&&who==='-')):H.tk;
  const N={cd:H.cd.length,tk:tkL.length,ds:H.ds.length,docs:H.docs.reduce((a,x)=>a+x.L.length,0),fm:H.fm.length,rv:H.rv.length};const total=Object.values(N).reduce((a,b)=>a+b,0);
  const lim=(k,arr,fn)=>{const all=(S._hubAll||{})[k];const A=all?arr:arr.slice(0,12);return A.map(fn).join('')+(arr.length>12?`<div style="text-align:center;margin-top:8px"><button class="btn sm" data-huball="${k}">${all?'Show fewer':'Show all '+arr.length}</button></div>`:'')};
  const row=(main,sub,pill,attr)=>`<button class="hubrow" ${attr}><span class="hubm"><b>${main}</b><span class="mut small">${sub}</span></span>${pill||''}<span class="mut">›</span></button>`;
- const sec=(k,body,hint)=>F!=='all'&&F!==k?'':`<div class="card hubsec"><h3 style="margin:0 0 ${hint?'2px':'8px'}">${HUB_SECS.find(x=>x[0]===k)[1]} <span class="mut small">${N[k]}</span></h3>${hint?`<p class="hint" style="margin:0 0 8px">${hint}</p>`:''}${body||'<p class="mut" style="margin:0">Nothing right now.</p>'}</div>`;
+ const sec=(k,body,hint)=>F!=='all'&&F!==k?'':`<div class="card hubsec"><div class="row between" style="gap:8px;margin:0 0 ${hint?'2px':'8px'}"><h3 style="margin:0">${HUB_SECS.find(x=>x[0]===k)[1]} <span class="mut small">${N[k]}</span></h3>${F==='all'?hubMv(k):''}</div>${hint?`<p class="hint" style="margin:0 0 8px">${hint}</p>`:''}${body||'<p class="mut" style="margin:0">Nothing right now.</p>'}</div>`;
  const mem=(S.members||[]).map(m=>m.name);
  const cdB=lim('cd',H.cd,x=>row(esc(x.r.label)+(x.c&&isContg(x.c)?' <span class="crtag on" style="pointer-events:none">CR</span>':''),esc(addr(x.t))+(x.c&&x.c.sent?' · sent for signatures':'')+(x.c&&x.c.xreq&&!x.c.removed?' · extension requested':''),due(x.n),go(x.t,'dates')));
  const tkB=lim('tk',tkL,x=>`<div class="hubtk">${tkpCard(x.r,true)}</div>`);
@@ -1987,16 +1989,19 @@ function tkHub(){const H=tkHubData();const F=S.tk.hubF||'all';const who=S.tk.hub
  const dcB=lim('docs',H.docs,x=>{const by={};x.L.forEach(d=>{const k=d.side||'oth';(by[k]=by[k]||[]).push(d)});const old=Math.min(...x.L.map(d=>d.sent?daysTo(d.sent):0));return row(esc(addr(x.t))+` <span class="mut small" style="font-weight:400">${x.L.length} document${x.L.length===1?'':'s'}</span>`,Object.keys(by).map(k=>`<i>${esc(sdsLabel(k)||'List')}:</i> ${esc(by[k].map(d=>d.name).slice(0,4).join(', '))}${by[k].length>4?' +'+(by[k].length-4):''}`).join(' · '),old<0?`<span class="pill ${old<=-5?'over':'soon'}">${-old}d waiting</span>`:'',go(x.t,'sdocs'))});
  const fmB=lim('fm',H.fm,x=>row((x.un?'<span class="hubdot"></span>':'')+esc(x.th.last.subject||'(no subject)'),esc(addr(x.t))+' · '+esc([...new Set(x.th.L.map(m=>fmName(m.from)))].slice(0,3).join(', '))+(x.th.who?' · assigned to '+esc(x.th.who):''),(x.men?'<span class="pill over">Mentioned you</span>':'')+`<span class="mut small" style="white-space:nowrap">${esc(fmWhen(x.th.date))}</span>`,go(x.t,'fmail',x.th.root.id)));
  const rvB=lim('rv',H.rv,o=>row(esc(o.x.tpl||'Email'),esc(addr(o.tx))+' · '+esc(o.x.label||'')+' not completed','',`data-cdrv="open" data-id="${o.tx.id}" data-key="${esc(o.key)}"`));
- return `<div class="hubchips"><button class="fchip sm ${F==='all'?'on':''}" data-hubf="all">Everything <b>${total}</b></button>${HUB_SECS.filter(x=>x[0]!=='rv'||N.rv).map(([k,l])=>`<button class="fchip sm ${F===k?'on':''}" data-hubf="${k}">${l.replace(/^\S+\s/,'')} <b>${N[k]}</b></button>`).join('')}</div>
+ const OR=hubOrder();const P={
+  rv:()=>N.rv?sec('rv',rvB,'A date automation got these ready. Nothing has been sent.'):'',
+  cd:()=>sec('cd',cdB,'Past due, due today, or due in the next 3 days.'),
+  tk:()=>F!=='all'&&F!=='tk'?'':`<div class="card hubsec"><div class="row between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">☑ Tasks <span class="mut small">${N.tk}</span></h3><div class="row" style="gap:8px"><select data-hubwho style="width:auto"><option value="">Anyone</option>${mem.map(n=>`<option ${who===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="btn sm" data-hubview="tasks">All tasks and filters →</button>${F==='all'?hubMv('tk'):''}</div></div><p class="hint" style="margin:0 0 8px">Overdue and due today.</p>${tkB||'<p class="mut" style="margin:0">Nothing right now.</p>'}</div>`,
+  ds:()=>sec('ds',dsB,'Envelopes ready to send, or sent and due for a check.'),
+  docs:()=>sec('docs',dcB,'Open items on each deal’s Documents lists.'),
+  fm:()=>sec('fm',fmB,'Open conversations that are yours or not assigned to anyone.')};
+ return `<div class="hubchips"><button class="fchip sm ${F==='all'?'on':''}" data-hubf="all">Everything <b>${total}</b></button>${OR.map(k=>HUB_SECS.find(x=>x[0]===k)).filter(x=>x[0]!=='rv'||N.rv).map(([k,l])=>`<button class="fchip sm ${F===k?'on':''}" data-hubf="${k}">${l.replace(/^\S+\s/,'')} <b>${N[k]}</b></button>`).join('')}</div>
  ${total?'':'<div class="card"><p style="margin:0">You are all caught up. Nothing is due on your open deals.</p></div>'}
- ${N.rv?sec('rv',rvB,'A date automation got these ready. Nothing has been sent.'):''}
- ${sec('cd',cdB,'Past due, due today, or due in the next 3 days.')}
- ${F!=='all'&&F!=='tk'?'':`<div class="card hubsec"><div class="row between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">☑ Tasks <span class="mut small">${N.tk}</span></h3><div class="row" style="gap:8px"><select data-hubwho style="width:auto"><option value="">Anyone</option>${mem.map(n=>`<option ${who===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="btn sm" data-hubview="tasks">All tasks and filters →</button></div></div><p class="hint" style="margin:0 0 8px">Overdue and due today.</p>${tkB||'<p class="mut" style="margin:0">Nothing right now.</p>'}</div>`}
- ${sec('ds',dsB,'Envelopes ready to send, or sent and due for a check.')}
- ${sec('docs',dcB,'Open items on each deal’s Documents lists.')}
- ${sec('fm',fmB,'Open conversations that are yours or not assigned to anyone.')}`}
+ ${OR.map(k=>P[k]()).join('')}`}
 document.addEventListener('click',e=>{const t=e.target;if(!t||!t.closest)return;
  const g=t.closest('[data-hubgo]');if(g){const [id,tab,ex]=g.dataset.hubgo.split('|');const tt=getTx(id);if(!tt)return;try{flushAll()}catch(er){}S.txId=tt.id;S.kind=kindOf(tt);S.tab=tab;if(tab==='fmail'&&ex){S.fmSel=ex}S.view='detail';render();window.scrollTo(0,0);return}
+ const mv=t.closest('[data-hubmv]');if(mv){const [k,d]=mv.dataset.hubmv.split('|');const O=hubOrder();const vis=O.filter(x=>x!=='rv'||document.querySelector('[data-hubmv^="rv|"]'));const i=vis.indexOf(k),j=i+(+d);if(i<0||j<0||j>=vis.length)return;const a2=O.indexOf(vis[i]),b2=O.indexOf(vis[j]);[O[a2],O[b2]]=[O[b2],O[a2]];S.tk.hubOrd=O;tkSave();refreshTasks();return}
  const f=t.closest('[data-hubf]');if(f){S.tk.hubF=f.dataset.hubf;tkSave();refreshTasks();return}
  const a=t.closest('[data-huball]');if(a){S._hubAll=Object.assign({},S._hubAll||{});S._hubAll[a.dataset.huball]=!S._hubAll[a.dataset.huball];refreshTasks();return}
  const v=t.closest('[data-hubview]');if(v){S.tk.hub=v.dataset.hubview!=='tasks';tkSave();render();window.scrollTo(0,0);return}});
@@ -2678,8 +2683,11 @@ const CDA_DEF={before:[5,2],dayOf:true,after:1,hour:9,msg:'',subj:'',hi:'',done:
 const CDA_ROLES=['rep:ag','rep:co','rep:cl','rep:tc','oth:ag','oth:tc','me','fe'];
 const CDA_MSG='This is a reminder about the dates below. Please let us know once each one is taken care of, or if anything has changed.';
 const CDA_B=[10,7,5,3,2,1];
-function cdaTeam(){try{return Object.assign({},CDA_DEF,setGet('cdauto')||{})}catch(e){return Object.assign({},CDA_DEF)}}
-function cdaCfg(tx){const T=cdaTeam();const c=Object.assign({on:false,to:null,cc:null,skip:{}},T,tx.cdAuto||{});
+/* one template for deals where we represent the buyer and one for the seller side (listings and seller-side deals). Each starts from the shared settings. */
+const cdaSideOf=tx=>{try{if(kindOf(tx)==='listing')return 'seller';const r=repOf(tx);return r.s&&!r.b?'seller':'buyer'}catch(e){return 'buyer'}};
+function cdaTeam(side){try{const d=setGet('cdauto')||{};const o=Object.assign({},CDA_DEF,d,(side&&d.sides&&d.sides[side])||{});delete o.sides;return o}catch(e){return Object.assign({},CDA_DEF)}}
+function cdaTeamPut(side,patch){const d=setGet('cdauto')||{};const sides=Object.assign({},d.sides||{});sides[side]=Object.assign({},sides[side]||{},patch);setPut('cdauto',{sides})}
+function cdaCfg(tx){const T=cdaTeam(cdaSideOf(tx));const c=Object.assign({on:false,to:null,cc:null,skip:{}},T,tx.cdAuto||{});
  c.before=[...new Set((Array.isArray(c.before)?c.before:[]).map(n=>+n).filter(n=>n>0&&n<=60))].sort((a,b)=>b-a);
  c.after=Math.max(0,Math.min(14,+c.after||0));c.hour=Math.max(6,Math.min(18,+c.hour||9));c.dayOf=c.dayOf!==false;c.skip=Object.assign({},c.skip||{});
  if(c.to==null){try{c.to=(Array.isArray(T.toK)?sdTplAddrs(tx,T.toK):sdWho(tx,'us').to)||''}catch(e){c.to=''}}
@@ -2776,7 +2784,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t||!t.matches||!t.cl
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-cda]');if(!b)return;const a=b.dataset.cda;
  if(a==='open'){const tx=getTx();if(!tx)return;S._cdaD=null;cdaModal(tx);return}
  const D=S._cdaD;const tx=D&&getTx(D.id);if(!tx)return;cdaTake();const close=()=>{$('#modal').classList.add('hidden');S._cdaD=null;const y=window.scrollY;render();window.scrollTo(0,y)};
- const keep=()=>{const T=cdaTeam();const o={before:D.before.slice(),dayOf:!!D.dayOf,after:+D.after||0,hour:+D.hour||9,to:D.to,cc:D.cc,skip:Object.assign({},D.skip)};/* the wording follows Templates unless it was changed on this deal */['msg','subj'].forEach(k=>{o[k]=String(D[k]||'')!==String(T[k]||'')?D[k]:''});return o};
+ const keep=()=>{const T=cdaTeam(cdaSideOf(tx));const o={before:D.before.slice(),dayOf:!!D.dayOf,after:+D.after||0,hour:+D.hour||9,to:D.to,cc:D.cc,skip:Object.assign({},D.skip)};/* the wording follows Templates unless it was changed on this deal */['msg','subj'].forEach(k=>{o[k]=String(D[k]||'')!==String(T[k]||'')?D[k]:''});return o};
  if(a==='save'){const was=cdaCfg(tx).on;const n=cdaItems(tx,Object.assign({},cdaCfg(tx),D)).length;
   if(!String(D.to||'').trim()){toast('Add someone to the To line first');return}
   if(!D.before.length&&!D.dayOf&&!(+D.after>0)){toast('Pick at least one reminder');return}
@@ -2786,7 +2794,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
  if(a==='now'){const items=cdaItems(tx,Object.assign({},cdaCfg(tx),D));if(!items.length){toast('No open dates are checked');return}
   confirmBox(`Send one reminder email now to <b>${esc(D.to||'')}</b> with ${items.length} open date${items.length===1?'':'s'}?`,'Send now',()=>{cdaSet(tx,keep());touch(tx,1);cdaSyncNow(tx).then(()=>db.collection('cdq').doc(tx.id).set(Object.assign({},S._cdq[tx.id],{force:true}))).then(()=>toast('Sending. It shows in the Outbox once it is out.')).catch(er=>toast('Could not send: '+(er.message||er)));S._cdaD=null;const y=window.scrollY;render();window.scrollTo(0,y)});return}});
 /* ---------- Templates › Date reminders: the team's reminder email, and automations for dates that are not completed ---------- */
-function cdaTplEd(){const T=cdaTeam();const ad=isAdm();const dis=ad?'':'disabled';const hr=h=>h===12?'12 PM':h>12?(h-12)+' PM':h+' AM';
+function cdaTplEd(){const SD=S.cdaSide==='seller'?'seller':'buyer';const T=cdaTeam(SD);const ad=isAdm();const dis=ad?'':'disabled';const hr=h=>h===12?'12 PM':h>12?(h-12)+' PM':h+' AM';
  const before=[...new Set((Array.isArray(T.before)?T.before:[]).map(n=>+n).filter(n=>n>0))].sort((a,b)=>b-a);const toK=Array.isArray(T.toK)?T.toK:['rep:ag'];const ccK=Array.isArray(T.ccK)?T.ccK:['fe'];
  const day=today();const items=[{label:'Initial deposit (EMD)',due:cdaAdd(day,-1)},{label:'Loan contingency',due:day},{label:'Appraisal contingency',due:cdaAdd(day,2)}];const done=T.done!==false?[{label:'Seller delivery of documents',on:cdaAdd(day,-3),w:'done'}]:[];
  const H=cdaHead('Anna',T,'123 Sample St, Oakland');const sg=sigText();const tail=`<p>Thank you,</p>${sg?(isHTML(sg)?sg:esc(sg).replace(/\n/g,'<br>')):`<div style="border-top:2px solid #c8102e;padding-top:6px;font-size:13px;line-height:1.5">${sigBody()}</div>`}</div>`;
@@ -2800,7 +2808,7 @@ function cdaTplEd(){const T=cdaTeam();const ad=isAdm();const dis=ad?'':'disabled
   <span>get this email ready</span><select data-cdr="${i}|tpl" ${dis}><option value="">Pick an email template…</option>${tpls.map(t=>`<option value="${esc(t.id)}" ${t.id===r.tpl?'selected':''}>${esc(t.name||'Untitled')}</option>`).join('')}</select>
   <span>and</span><select data-cdr="${i}|mode" ${dis}><option value="review" ${r.mode!=='auto'?'selected':''}>hold it for me to review</option><option value="auto" ${r.mode==='auto'?'selected':''}>send it automatically</option></select>
   <button class="ib" data-cdrdel="${i}" title="Remove this automation" ${dis}>✕</button></div>`;
- return `<div class="card"><h3 style="margin-top:0">Reminder email</h3><p class="hint" style="margin-top:0">This is the email that Automatic email reminders sends from a deal's Critical dates tab. Every deal starts with what you set here; each deal is still turned on from its own Critical dates tab after someone checks the dates.</p>
+ return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h3 style="margin:0">Reminder email</h3><span class="seg"><button class="${SD==='buyer'?'on':''}" data-cdaside="buyer">When we represent the buyer</button><button class="${SD==='seller'?'on':''}" data-cdaside="seller">When we represent the seller</button></span></div><p class="hint" style="margin-top:6px">This is the email that Automatic email reminders sends from a deal's Critical dates tab. There is one for each side: wording, recipients and timing are all separate. ${SD==='seller'?'This one is used on listings and on deals where you represent the seller.':'This one is used on deals where you represent the buyer, and on dual deals.'} Each deal is still turned on from its own Critical dates tab after someone checks the dates.</p>
  <div class="cdatpl"><div>
   <label class="f">Subject<input data-cdat="subj" value="${esc(T.subj||'')}" placeholder="Critical dates reminder | {address}" ${dis}><span class="hint">{address} becomes the property address.</span></label>
   <label class="f">Greeting<input data-cdat="hi" value="${esc(T.hi||'')}" placeholder="Hi {names}," ${dis}><span class="hint">{names} becomes the first names of our agents on the deal.</span></label>
@@ -2818,10 +2826,11 @@ function cdaTplEd(){const T=cdaTeam();const ad=isAdm();const dis=ad?'':'disabled
  ${R.map(rule).join('')||'<p class="mut">No automations yet.</p>'}
  <button class="btn sm pri" data-cdradd ${dis} style="margin-top:10px">+ Add an automation</button></div>`}
 const cdaTplRe=()=>{const y=window.scrollY;render();window.scrollTo(0,y);/* deals that are already on pick up the new wording */try{(S.tx||[]).filter(t=>t.cdAuto&&t.cdAuto.on).forEach(t=>cdaSync(t))}catch(e){}};
-document.addEventListener('change',e=>{const t=e.target;if(!t||!t.matches||S.view!=='templates'||S.tplKind!=='cdauto'||!isAdm())return;const T=cdaTeam();
- if(t.matches('[data-cdat]')){const k=t.dataset.cdat;const v=t.type==='checkbox'?!!t.checked:(k==='after'||k==='hour')?+t.value:String(t.value||'').trim();setPut('cdauto',{[k]:v});toast('Saved');cdaTplRe();return}
- if(t.matches('[data-cdatb]')){const b=+t.dataset.cdatb;let B=(Array.isArray(T.before)?T.before:[]).map(n=>+n);B=t.checked?[...new Set(B.concat([b]))]:B.filter(x=>x!==b);setPut('cdauto',{before:B.sort((a,b2)=>b2-a)});toast('Saved');cdaTplRe();return}
- if(t.matches('[data-cdatk]')){const [w,k]=t.dataset.cdatk.split('|');const f=w==='cc'?'ccK':'toK';let K=Array.isArray(T[f])?T[f].slice():(w==='cc'?['fe']:['rep:ag']);K=t.checked?[...new Set(K.concat([k]))]:K.filter(x=>x!==k);setPut('cdauto',{[f]:K});toast('Saved');cdaTplRe();return}
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-cdaside]');if(!b)return;S.cdaSide=b.dataset.cdaside;const y=window.scrollY;render();window.scrollTo(0,y)});
+document.addEventListener('change',e=>{const t=e.target;if(!t||!t.matches||S.view!=='templates'||S.tplKind!=='cdauto'||!isAdm())return;const SD=S.cdaSide==='seller'?'seller':'buyer';const T=cdaTeam(SD);
+ if(t.matches('[data-cdat]')){const k=t.dataset.cdat;const v=t.type==='checkbox'?!!t.checked:(k==='after'||k==='hour')?+t.value:String(t.value||'').trim();cdaTeamPut(SD,{[k]:v});toast('Saved');cdaTplRe();return}
+ if(t.matches('[data-cdatb]')){const b=+t.dataset.cdatb;let B=(Array.isArray(T.before)?T.before:[]).map(n=>+n);B=t.checked?[...new Set(B.concat([b]))]:B.filter(x=>x!==b);cdaTeamPut(SD,{before:B.sort((a,b2)=>b2-a)});toast('Saved');cdaTplRe();return}
+ if(t.matches('[data-cdatk]')){const [w,k]=t.dataset.cdatk.split('|');const f=w==='cc'?'ccK':'toK';let K=Array.isArray(T[f])?T[f].slice():(w==='cc'?['fe']:['rep:ag']);K=t.checked?[...new Set(K.concat([k]))]:K.filter(x=>x!==k);cdaTeamPut(SD,{[f]:K});toast('Saved');cdaTplRe();return}
  if(t.matches('[data-cdr]')){const [i,f]=t.dataset.cdr.split('|');const L=cdrList().map(x=>Object.assign({},x));const r=L[+i];if(!r)return;
   if(f==='on'){if(t.checked&&!r.tpl){t.checked=false;toast('Pick an email template first');return}r.on=!!t.checked;if(r.on)r.since=today()}
   else if(f==='when')r.when=+t.value;else if(f==='k'){r.k=t.value;const d=contTpl().find(x=>(x.k||x.label)===t.value);r.label=d?d.label:t.value}else r[f]=t.value;
