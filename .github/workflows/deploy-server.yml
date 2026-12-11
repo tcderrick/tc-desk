@@ -30,8 +30,14 @@ jobs:
       - name: Deploy server functions
         run: |
           set -o pipefail
+          # firebase-tools bug (issue 11709, since Dec 10 2026): updating a gen2 function keeps the old source "generation",
+          # so Google can't copy the new upload ("Could not clone object"). Patch the update mask to replace the whole source.
+          npm install -g firebase-tools@15.39.0 --silent 2>&1 | tail -2
+          F="$(npm root -g)/firebase-tools/lib/gcp/cloudfunctionsv2.js"
+          sed -i 's/proto.fieldMasks(cloudFunction, "labels", "serviceConfig.environmentVariables"/proto.fieldMasks(cloudFunction, "labels", "buildConfig.source", "serviceConfig.environmentVariables"/' "$F"
+          grep -c '"buildConfig.source"' "$F" | sed 's/^/patched: /' | tee -a deploy.log
           for i in 1 2 3; do
-            if npx --yes firebase-tools@15.38.1 deploy --only functions --project tc-desk --non-interactive --force 2>&1 | tee -a deploy.log; then echo "DEPLOY OK" | tee -a deploy.log; exit 0; fi
+            if firebase deploy --only functions --project tc-desk --non-interactive --force 2>&1 | tee -a deploy.log; then echo "DEPLOY OK" | tee -a deploy.log; exit 0; fi
             echo "Deploy try $i failed, waiting for Google permissions to settle" | tee -a deploy.log; sleep 90
           done
           exit 1
