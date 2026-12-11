@@ -501,7 +501,7 @@ function actDiff(b, a, L) {
   // documents
   const bs = new Map((b.sdocs || []).map(d => [d.id, d]));
   (a.sdocs || []).forEach(d => { if (!d || !d.id) return; const o = bs.get(d.id);
-    if (!o) push('doc', `${d.side === 'us' ? 'Needed from us' : d.req ? 'Requested' : 'Sent'}: ${d.name || 'document'}`, 'doc:' + d.id + ':add');
+    if (!o) push('doc', `${d.side === 'us' ? 'Needed from us' : /^c_/.test(d.side || '') ? 'Added' : d.req ? 'Requested' : 'Sent'}: ${d.name || 'document'}`, 'doc:' + d.id + ':add');
     else if (d.done && !o.done) push('doc', `${d.side === 'us' ? 'Done' : 'Back'}: ${d.name || 'document'}`, 'doc:' + d.id + ':done');
   });
   // DocuSign
