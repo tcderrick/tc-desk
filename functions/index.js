@@ -981,11 +981,16 @@ async function ownLabel(tok, login, tx, parentCfg) {
   const ownPick = String((f.gmail_labels || {})[login] || '').trim();
   const parent = isList && !(ownPick && par(ownPick) === tparent) ? lparent : tparent;
   // the label this person picked for the deal, as long as it sits in their own folder
-  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && !PAST.test(par(own)) && (!parent || !par(own) || par(own) === parent)) return own;
-  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return own || '';
+  // a finished deal (archived, closed, canceled, expired) keeps whatever label it already has, even in Cancelled/Archives, and never gets a new one
+  const fin = !!(tx && (tx.vault || /^(Archived|Closed|Completed|Canceled|Cancelled|Expired|Awaiting Payment)$/i.test(String(f.status || ''))));
+  const has = n => !L.length || L.some(l => l.name.toLowerCase() === String(n).toLowerCase());
+  // the label this person picked for the deal, as long as it still exists in their Gmail (a renamed or moved label falls through to the search below) and sits in their own folder
+  const own = String((f.gmail_labels || {})[login] || '').trim(); if (own && has(own) && (fin || (!PAST.test(par(own)) && (!parent || !par(own) || par(own) === parent)))) return own;
+  const a = String(f.address || '').split(',')[0].trim(); const mm = /^(\d+[A-Za-z]?)\s+(.+)$/.exec(a); if (!mm) return (fin && !has(own)) ? '' : (own || '');
   const num = mm[1].toLowerCase();
   const words = mm[2].toLowerCase().split(/\s+/).filter(w => w.length > 1 && !SV_SFX.has(w) && !/^(#|unit|apt)/.test(w));
   const hits = L.filter(l => { const seg = l.name.split('/').pop().toLowerCase(); return new RegExp('(^|\\s)' + num + '(\\s|$)').test(seg) && words.length && seg.includes(words[0]); });
+  if (fin) { const h = hits.find(l => PAST.test(par(l.name))) || hits.find(l => parent && par(l.name) === parent) || hits[0]; return h ? h.name : ''; }
   const inMine = hits.find(l => parent && par(l.name) === parent); if (inMine) return inMine.name;
   // a transaction whose only label is still in the listing folder: move it over and give it the transaction folder's color
   if (!isList && lparent && parent && lparent !== parent) { const old = hits.find(l => par(l.name) === lparent);

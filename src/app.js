@@ -3921,7 +3921,7 @@ function mlFind(t){const M=MV();const a=String(t.f.address||'').split(',')[0].tr
  if(!words.length)return null;const tok=seg=>seg.toLowerCase().split(/[\s\-_.]+/);
  return (M.labels||[]).find(l=>{const W=tok(l.name.split('/').pop());return W.includes(num)&&W.includes(words[0])})||null}
 function mlLabelOf(t){const M=MV();let mine=mailMyLbl(t);const par=n=>{const i=String(n).lastIndexOf('/');return i>0?String(n).slice(0,i):''};const P=(()=>{try{return mlParentFor(t)}catch(e){return ''}})();if(mine&&P&&par(mine)&&par(mine)!==P)mine='';
- const hit=mine&&(M.labels||[]).find(l=>l.name.toLowerCase()===mine.toLowerCase());if(hit)return hit;const f=mlFind(t);if(f&&P&&par(f.name)&&par(f.name)!==P){const keep=M.labels;let alt=null;try{M.labels=keep.filter(l=>par(l.name)===P);alt=mlFind(t)}finally{M.labels=keep}return alt||null}return f}
+ const hit=mine&&(M.labels||[]).find(l=>l.name.toLowerCase()===mine.toLowerCase());if(hit)return hit;const f=mlFind(t);if(f&&isArchTx(t))return f;if(f&&P&&par(f.name)&&par(f.name)!==P){const keep=M.labels;let alt=null;try{M.labels=keep.filter(l=>par(l.name)===P);alt=mlFind(t)}finally{M.labels=keep}return alt||null}return f}
 /* Gmail search for mail about the deal: "123 Main" catches 123 Main St and 123 Main Street */
 function mlQuery(t){const a=String(t.f.address||'').split(',')[0].trim();const T=a.split(/\s+/);const num=T[0];const u=T.findIndex((w,i)=>i>1&&/^(#|unit|apt|ste|suite)/i.test(w));const body=u>0?T.slice(1,u):T.slice(1);
  const lw=w=>w.toLowerCase().replace(/\./g,'');while(body.length>1&&(ML_SFX.has(lw(body[body.length-1]))||ML_DIRW.test(lw(body[body.length-1]))))body.pop();
