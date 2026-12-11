@@ -1,35 +1,27 @@
-// One-off: on 1547 Solitude, hide the second copy of each email that was filed twice (kept, flagged del so it can be brought back),
-// and give the kept copy its email ID. Then a dry run for every other deal: how sure are the remaining duplicates.
+// Debug dump: why a reply sent from Gmail is not on one deal's File email (times, first names and flags only).
 const admin = require('../functions/node_modules/firebase-admin');
+const cp = require('child_process');
 admin.initializeApp({ projectId: 'tc-desk' });
 const db = admin.firestore();
 const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
-const addrOf = v => String(v || '').toLowerCase().replace(/.*</, '').replace(/>.*/, '').trim();
-const nrm = v => String(v || '').replace(/&#39;|&quot;|&amp;|&lt;|&gt;/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 60);
+const pt = t => t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const nm = v => String(v || '').replace(/<[^>]*>/g, '').replace(/\S+@\S+/g, '[addr]').replace(/"/g, '').trim().slice(0, 18);
+const mask = s => String(s || '').replace(/[\w.+-]+@[\w.-]+/g, '[addr]');
 (async () => {
-  const names = {};
-  for (const col of ['transactions', 'archive']) (await db.collection(col).get()).docs.forEach(d => { names[d.id] = ((dec(d.data()).f) || {}).address || d.id; });
-  const docs = (await db.collection('fmail').get()).docs; const raw = {}; docs.forEach(d => raw[d.id] = d);
-  const all = docs.map(d => Object.assign({}, dec(d.data()), { id: d.id })).filter(x => !x.del && x.tx);
-  const g = {}; all.forEach(x => { const k = x.tx + '|' + addrOf(x.from) + '|' + String(x.subject || '').trim() + '|' + nrm(x.snippet); (g[k] = g[k] || []).push(x); });
-  const clusters = [];
-  Object.values(g).forEach(L => { if (L.length < 2) return; L.sort((a, b) => (a.date || 0) - (b.date || 0)); const C = []; L.forEach(x => { const c = C.find(c => Math.abs((c[0].date || 0) - (x.date || 0)) < 3 * 60e3); if (c) c.push(x); else C.push([x]); }); C.filter(c => c.length > 1).forEach(c => clusters.push(c)); });
-  let fixed = 0, sure = 0, diff = 0; const rest = {};
-  for (const c of clusters) {
-    const ids = [...new Set(c.map(x => String(x.msgid || '').trim()).filter(Boolean))];
-    const nm = names[c[0].tx] || c[0].tx;
-    if (ids.length > 1) { diff += c.length - 1; continue; } // different email IDs: two real emails that look alike, leave them
-    if (!/1547 solitude/i.test(nm)) { sure += c.length - 1; rest[nm] = (rest[nm] || 0) + c.length - 1; continue; }
-    c.sort((a, b) => (a.at || 0) - (b.at || 0)); const keep = c[0];
-    for (const x of c.slice(1)) {
-      const merged = Object.assign({}, keep); ['msgid', 'refs', 'replyTo'].forEach(k => { if (!merged[k] && x[k]) merged[k] = x[k]; });
-      const kr = raw[keep.id], xr = raw[x.id]; const kd = Object.assign({}, merged); delete kd.id; const xd = Object.assign({}, x, { del: true, delWhy: 'copy of ' + keep.id, delAt: Date.now() }); delete xd.id;
-      await kr.ref.set(typeof kr.data().__json === 'string' ? { __json: JSON.stringify(kd) } : kd);
-      await xr.ref.set(typeof xr.data().__json === 'string' ? { __json: JSON.stringify(xd) } : xd);
-      fixed++; Object.assign(keep, merged);
-    }
+  const txs = (await db.collection('transactions').get()).docs.map(d => Object.assign({}, dec(d.data()), { id: d.id })).filter(t => /620 hichborn/i.test(String((t.f || {}).address || '')));
+  for (const t of txs) {
+    const L = (await db.collection('fmail').where('tx', '==', t.id).get()).docs.map(d => Object.assign({}, dec(d.data()), { id: d.id })).filter(x => (x.date || 0) > Date.now() - 2 * 864e5).sort((a, b) => (a.date || 0) - (b.date || 0));
+    console.log('DEAL', t.id.slice(0, 6), 'filed in the last 2 days', L.length);
+    L.forEach(x => console.log(' ', pt(x.date), '| from', nm(x.from) || '(team)', '| subj', String(x.subject || '').slice(0, 30), '| thread', String(x.thread || '').slice(-6), '| filed', pt(x.at), '| via', x.via || '-', '| login', String(x.login || '').split('@')[0].slice(0, 3), '| id?', !!x.msgid, x.del ? '| DEL ' + (x.delWhy || '') : '', x.done ? '| done' : ''));
+    const threads = [...new Set(L.map(x => x.thread).filter(Boolean))];
+    const mf = (await db.collection('mailfile').where('tx', '==', t.id).get()).docs.map(d => dec(d.data())).filter(m => (m.at || 0) > Date.now() - 2 * 864e5).sort((a, b) => (a.at || 0) - (b.at || 0));
+    mf.forEach(m => console.log('  mailfile', pt(m.at), 'by', m.by || '', 'auto', !!m.auto, 'n', m.n, 'done', !!m.done, m.err ? 'ERR ' + mask(m.err).slice(0, 80) : '', 'thread', String(m.thread || '').slice(-6)));
+    const mr = (await db.collection('mailrule').get()).docs.map(d => Object.assign({}, dec(d.data()), { id: d.id })).filter(r => r.tx === t.id);
+    console.log('  mailrules for this deal', mr.length); mr.slice(-8).forEach(r => console.log('   rule login', String(r.login || '').split('@')[0].slice(0, 3), 'thread', String(r.thread || '').slice(-6), 'at', pt(r.at), 'keys', Object.keys(r).join(',')));
   }
-  console.log('1547 Solitude: copies hidden', fixed);
-  console.log('Other deals: exact copies (same or missing email ID)', sure, '| look-alikes with different email IDs (left alone)', diff);
-  Object.entries(rest).sort((a, b) => b[1] - a[1]).forEach(([n, v]) => console.log(' ', v, '|', String(n).slice(0, 40)));
+  try {
+    const out = cp.execSync(`gcloud logging read 'timestamp>="2026-12-11T22:00:00Z" AND (textPayload:"twin" OR textPayload:"mail file" OR textPayload:"mailpush" OR severity>=ERROR)' --project tc-desk --limit 60 --format json`, { maxBuffer: 64 * 1024 * 1024 }).toString();
+    const E = JSON.parse(out); console.log('LOG lines', E.length);
+    E.slice(0, 25).forEach(e => console.log(' ', pt(e.timestamp), (e.resource.labels.service_name || ''), '|', mask(e.textPayload || JSON.stringify(e.jsonPayload || '')).replace(/\s+/g, ' ').slice(0, 170)));
+  } catch (e) { console.log('LOGERR', String(e.message).slice(0, 200)); }
 })().catch(e => { console.log('ERR', e.message); }).then(() => process.exit(0));
