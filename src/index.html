@@ -1242,6 +1242,21 @@ html.dark .pill.xreq{background:#3a2a10;color:#fdb022;border-color:#7a4b0c}
 .spk .pkrow button{flex:none}
 html.dark .rcpbox{background:#1b1e24;color:var(--ink)}
 html.dark .rcpc{background:rgba(255,255,255,.12)}
+
+.eodppl{gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+button.eodpb{cursor:pointer;border:1px solid var(--line);font:inherit;font-size:12.5px;padding:4px 10px}
+button.eodpb.on{background:#101828;color:#fff;border-color:#101828}
+html.dark button.eodpb.on{background:#e6e8ec;color:#111317;border-color:#e6e8ec}
+@media (max-width:760px){
+ /* deal buttons: Email keeps its place, More and Less share the row under it */
+ .phbar>.btn.dmorebtn,.phbar>.btn.dmorebtn.on{order:1;flex:1 1 100%!important}
+ .phbar.dshow>.btn[data-act=p-view],.phbar:has(.dmorebtn.on)>.btn[data-act=p-view]{order:2}
+ /* critical dates: CR tags share one right edge */
+ table.cdt2 tr:not(.mopen){grid-template-columns:minmax(0,1fr) 112px}
+ table.cdt2 tr:not(.mopen) .cdhd{flex:1 1 auto}
+ table.cdt2 tr:not(.mopen) .cdhd .cdlblin{flex:0 1 auto!important}
+ table.cdt2 tr:not(.mopen) .cdhd .crtag{margin-left:auto}
+}
 /*DARK*/
 
 
