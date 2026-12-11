@@ -3459,7 +3459,7 @@ function outDue(){if(srvOn())return [];const now=Date.now(),me=myLogin();return 
 async function outTick(){if(!outOn()||S._outBusy)return;try{outSyncAll()}catch(e){}const due=outDue();if(!due.length||!window.tcdMail.connected()){outBanner();return}S._outBusy=1;let n=0;try{for(const o of due){try{await outSend(o);n++}catch(e){}}}finally{S._outBusy=0;outBanner();if(n)toast(n===1?'Scheduled email sent':n+' scheduled emails sent');if(S.view==='outbox')renderOutbox()}}
 setInterval(outTick,30000);
 /* keep queued/scheduled copies in step with edits on the deal */
-function outSyncAll(){if(!outOn()||S._outSyncing)return;const me=myLogin();const L=(S.outbox||[]).filter(o=>(o.st==='queued'||o.st==='failed')&&(o.by||'')===me);if(!L.length)return;S._outSyncing=1;
+function outSyncAll(){if(!outOn()||S._outSyncing)return;const me=myLogin();const L=(S.outbox||[]).filter(o=>(o.st==='queued'||o.st==='failed')&&(o.by||'')===me&&!(o.st==='queued'&&o.sendAt&&o.sendAt<=Date.now()+10*60e3));if(!L.length)return;S._outSyncing=1;
  try{const keep=S.emailSel;L.forEach(o=>{const tx=getTx(o.txId);const e=tx&&(tx.emails||[]).find(x=>x.id===o.emailId);if(!e||e.out!==o.id)return;S.emailSel=e.id;let p;try{p=emParts(tx)}catch(x){return}if(!p||p.e.id!==e.id)return;
   if(S.view==='detail'&&S.txId===tx.id&&S.tab==='emails'&&keep===e.id){const ed=$('#emBody');if(ed&&document.activeElement===ed)return}
   const M=emOut(p);const nx={to:M.to,cc:M.cc,bcc:M.bcc,subject:M.subject,html:M.html,text:M.text,name:e.name||o.name,addr:tx.f.address||o.addr};
@@ -3768,7 +3768,7 @@ async function outAct(a,b){const o=(S.outbox||[]).find(x=>x.id===b.dataset.id);i
  case 'ob-send':try{toast('Sending…');await outSend(o);toast('Email sent')}catch(err){toast(err&&err.message?err.message:'Could not send')}renderOutbox();break;
  case 'ob-all':{const q=(S.outbox||[]).filter(x=>x.st==='queued'&&!x.sendAt).sort((x,y)=>x.at-y.at);confirmBox(`<b>Send all ${q.length} queued emails now?</b>`,'Send all',()=>{toast('Sending…');outSendMany(q)});break}
  case 'ob-due':toast('Sending…');outSendMany(outDue());break;
- case 'ob-sched':schedModal(o.sendAt,t=>{o.sendAt=t;o.st='queued';delete o.err;outSave(o);renderOutbox();toast('Scheduled for '+fmtWhen2(t))});break;
+ case 'ob-sched':schedModal(o.sendAt,t=>{o.sendAt=t;o.st='queued';o.again=Date.now();delete o.err;outSave(o);renderOutbox();toast('Scheduled for '+fmtWhen2(t))});break;
  case 'ob-unsched':o.sendAt=null;outSave(o);renderOutbox();break;
  case 'ob-del':confirmBox(o.st==='sent'?'Clear this from the outbox?':'Remove this email from the outbox? It won\'t be sent.',o.st==='sent'?'Clear':'Remove',async()=>{S.outbox=S.outbox.filter(x=>x.id!==o.id);refreshOutBadge();renderOutbox();try{await db.collection('outbox').doc(o.id).delete()}catch(e){}outDelAtt(o);const t0=getTx(o.txId);const e0=t0&&(t0.emails||[]).find(x=>x.id===o.emailId);if(e0&&e0.out===o.id){delete e0.out;touch(t0,1)}});break;
  case 'ob-deal':{const t0=getTx(o.txId);if(!t0){toast('That deal is in the Archive or was deleted');break}S.txId=o.txId;S.emailSel=o.emailId;S.tab='emails';S.view='detail';render();window.scrollTo(0,0);break}}}
@@ -4314,6 +4314,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
    suggestions you approve or correct, attachments on every line, and team notes. */
 const mailOn=()=>!!(window.tcdMail&&typeof window.tcdMail.connectRead==='function'&&window.TCD_HOSTED);
 S.mail=S.mail||{view:'inbox',q:'',list:[],th:{},sel:'',labels:[],loading:0,err:'',open:{},thumbs:{}};
+try{const o0=navRead();if(o0&&o0.v==='mail'){S.mail.view=o0.mv||'inbox';S.mail.q=o0.mq||'';S.mail.sel=o0.ms||''}}catch(e){}
 const MV=()=>S.mail;
 const mailMe=()=>String(myLogin()||'').toLowerCase();
 function mailHdr(m){const h={};((m.payload&&m.payload.headers)||[]).forEach(x=>h[x.name.toLowerCase()]=x.value);return h}
@@ -4339,7 +4340,7 @@ function mailQ(){const M=MV();let p='maxResults=50';if(M.view==='sent')p+='&labe
 const ML_OPS=/^(from|to|cc|bcc|subject|label|has|is|in|after|before|older|newer|older_than|newer_than|filename|larger|smaller|category|list|deliveredto|rfc822msgid|around)$/i;
 function mailQClean(q){return String(q||'').replace(/(\S+):(?=\s|$)/g,(m,w)=>ML_OPS.test(w)?m:w).replace(/(^|\s)([^\s"]+):(?=\S)/g,(m,sp,w)=>ML_OPS.test(w)?m:sp+w+' ').trim()}
 /* 20 conversations at a time ("Load more" for the next 20); rows appear as they arrive; unchanged ones aren't re-read */
-async function mailLoad(force,more){const M=MV();if(!window.tcdMail.readReady())return;if(['assigned','mentions','followup','snoozed','scheduled'].includes(M.view)){renderMail();if(M.view==='followup')mailFuCheck();return}
+async function mailLoad(force,more){const M=MV();if(!window.tcdMail.readReady())return;if(M.sel&&!M.th[M.sel]&&M._selTry!==M.sel){const want=M._selTry=M.sel;mgGet('threads/'+want+'?format=full').then(t=>{M.th[t.id]=mailParse(t);if(S.view==='mail'&&M.sel===want)renderMail()}).catch(()=>{if(M.sel===want){M.sel='';if(S.view==='mail')renderMail()}})}if(['assigned','mentions','followup','snoozed','scheduled'].includes(M.view)){renderMail();if(M.view==='followup')mailFuCheck();return}
  if(more&&!M.next)return;M.loading=1;M.err='';if(!more)M.next='';renderMail();const tok=M._tok=(M._tok||0)+1;
  try{if(!M.labels.length){try{const L=await mgGet('labels');M.labels=(L.labels||[]).filter(l=>l.type==='user').sort(mailLblCmp)}catch(e){}}
   let ids;const hist={};

@@ -177,10 +177,15 @@ async function getOutAtt(o) {
   return files;
 }
 async function sendDoc(ref, cfg) {
+  // One send per outbox email, whatever happens to its status afterwards. A browser holding an older copy can write "queued"
+  // back over "sent"; the marker in outsent/ is only ever written here, so a second send is refused and the status is put right.
+  const mref = db.doc('outsent/' + ref.id);
   const claimed = await db.runTransaction(async tr => {
     const s = await tr.get(ref); if (!s.exists) return null; const o = Object.assign(dec(s.data()), { id: ref.id });
     if (o.st !== 'queued' || !o.sendAt || o.sendAt > Date.now() + 5000) return null;
-    o.st = 'sending'; o.sAt = Date.now(); tr.set(ref, enc(clean(o))); return o;
+    const mk = await tr.get(mref); const m = mk.exists ? (mk.data() || {}) : null;
+    if (m && !((+o.again || 0) > (+m.at || 0))) { o.st = 'sent'; o.sentAt = m.sentAt || m.at || Date.now(); o.srv = true; delete o.err; tr.set(ref, enc(clean(o))); console.warn('outbox: refused a repeat send of', ref.id); return null; }
+    o.st = 'sending'; o.sAt = Date.now(); tr.set(ref, enc(clean(o))); tr.set(mref, { at: Date.now() }); return o;
   });
   if (!claimed) return false;
   const o = claimed;
@@ -188,11 +193,11 @@ async function sendDoc(ref, cfg) {
     const files = await getOutAtt(o);
     const r = await sendOne({ from: o.from, to: o.to, cc: o.cc, bcc: o.bcc, subject: o.subject, html: o.html, text: o.text, files }, String(o.by || '').toLowerCase(), cfg || await setting('sending'));
     o.st = 'sent'; o.sentAt = Date.now(); o.sentFrom = r.from; o.cc = r.cc; o.srv = true; delete o.err;
-    await ref.set(enc(clean(o)));
+    await ref.set(enc(clean(o))); await mref.set({ at: o.sAt || Date.now(), sentAt: o.sentAt }).catch(() => {});
     if (o.txId && r.thread) await sentTidy(r.box, r.id, r.thread, o.txId);
     for (let i = 0; i < (o.att || []).length; i++) for (let c = 0; c < (o.att[i].n || 0); c++) await db.doc(`outatt/${o.id}_${i}_${c}`).delete().catch(() => {});
     return true;
-  } catch (e) { o.st = 'failed'; o.err = e.message || 'Could not send'; await ref.set(enc(clean(o))); try { await sendFailNotify(o); } catch (x) { console.warn('fail notice', x.message); } return false; }
+  } catch (e) { o.st = 'failed'; o.err = e.message || 'Could not send'; await mref.delete().catch(() => {}); await ref.set(enc(clean(o))); try { await sendFailNotify(o); } catch (x) { console.warn('fail notice', x.message); } return false; }
 }
 async function sendDue(cfg) {
   const snap = await db.collection('outbox').where('st', '==', 'queued').get(); let n = 0;
