@@ -1567,14 +1567,16 @@ function cdFire(q, day, nextSend) {
   }
   return out;
 }
-function cdListHtml(items, day) {
+function cdListHtml(items, day, done) {
   const esc2 = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const fm = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const G = [['Past due', '#b3202a', items.filter(i => i.due < day)], ['Due today', '#b54708', items.filter(i => i.due === day)], ['Coming up', '#101828', items.filter(i => i.due > day)]];
   const when = i => { const n = cdDiff(i.due, day); return n < 0 ? `was due ${fm(i.due)} (${-n} day${n === -1 ? '' : 's'} ago)` : n === 0 ? `due today, ${fm(i.due)}` : `due ${fm(i.due)} (${n === 1 ? 'tomorrow' : 'in ' + n + ' days'})`; };
   const html = G.filter(g => g[2].length).map(g => `<p style="margin:12px 0 2px"><b style="color:${g[1]}">${g[0]}</b></p><ul style="margin-top:2px">${g[2].map(i => `<li style="margin:4px 0"><b>${esc2(i.label)}</b> <span style="color:#475467">${when(i)}</span></li>`).join('')}</ul>`).join('');
   const text = G.filter(g => g[2].length).map(g => g[0] + ':\n' + g[2].map(i => '- ' + i.label + ' ' + when(i)).join('\n')).join('\n\n');
-  return { html, text };
+  const D = (Array.isArray(done) ? done : []).filter(i => i && i.label); if (!D.length) return { html, text };
+  const dw = i => (i.w === 'waived' ? 'waived' : 'completed') + (i.on ? ' ' + fm(i.on) : '');
+  return { html: html + `<p style="margin:12px 0 2px"><b style="color:#027a48">Completed</b></p><ul style="margin-top:2px">${D.map(i => `<li style="margin:4px 0;color:#475467"><b>${esc2(i.label)}</b> ${dw(i)}</li>`).join('')}</ul>`, text: text + '\n\nCompleted:\n' + D.map(i => '- ' + i.label + ' ' + dw(i)).join('\n') };
 }
 const _cdScan = {};
 async function cdDaily(cfg) {
@@ -1604,7 +1606,7 @@ async function cdDaily(cfg) {
     if (!q) continue;
     try {
       if (!splitList(q.to).length) throw new Error('No one to send it to');
-      const L = cdListHtml(its, now.day);
+      const L = cdListHtml(its, now.day, q.done);
       const esc2 = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const sgs = await setting('signature'); const sgv = String((q.sigBy && sgs.by && sgs.by[q.sigBy]) || sgs.text || '').trim();
       const tail = sgv ? '<p>Thank you,</p>' + (/<[a-z][\s\S]*>/i.test(sgv) ? sgv : esc2(sgv).replace(/\n/g, '<br>')) + '</div>' : (q.tail || '');
