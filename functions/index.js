@@ -1398,7 +1398,9 @@ async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
   if (st.at && Date.now() - st.at < 10 * 60e3) return; await ref.set({ at: Date.now() }, { merge: true });
   const rules = await db.collection('mailrule').get(); const t0 = Date.now();
-  for (const d of rules.docs) {
+  // new conversations first, then the ones checked longest ago, so a long list never leaves some waiting
+  const order = rules.docs.map(d => ({ d, r: dec(d.data()) })).sort((a, b) => ((Array.isArray(a.r.seen) ? 1 : 0) - (Array.isArray(b.r.seen) ? 1 : 0)) || ((a.r.chk || 0) - (b.r.chk || 0))).map(x => x.d);
+  for (const d of order) {
     if (Date.now() - t0 > 90e3) break;
     const r = dec(d.data()); if (!r.login || !r.thread || !r.tx) continue;
     // conversations quiet for 5 days stop being checked
@@ -1406,10 +1408,10 @@ async function mailRuleSweep() {
     try {
       const t = await gmail(r.login, `threads/${r.thread}?format=minimal`);
       const ids = (t.messages || []).filter(m => !(m.labelIds || []).includes('DRAFT')).map(m => m.id);
-      const seen = new Set(Array.isArray(r.seen) ? r.seen : []); if (Array.isArray(r.seen) && ids.every(i => seen.has(i))) continue;
+      const seen = new Set(Array.isArray(r.seen) ? r.seen : []); if (Array.isArray(r.seen) && ids.every(i => seen.has(i))) { await d.ref.set({ chk: Date.now() }, { merge: true }); continue; }
       const n = await mailThreadFile(r.login, r.thread, r.tx, true, Array.isArray(r.seen) ? ids.filter(i => !seen.has(i)) : null);
       if (n) { try { await mailLabel(r.login, r.thread, r.tx, r.label); } catch (e) {} }
-      await d.ref.set(n ? { last: Date.now(), seen: ids } : { seen: ids }, { merge: true });
+      await d.ref.set(n ? { last: Date.now(), seen: ids, chk: Date.now() } : { seen: ids, chk: Date.now() }, { merge: true });
     }
     catch (e) { if (e.status === 404 || /not found/i.test(e.message)) await d.ref.delete().catch(() => {}); else console.warn('mail rule', e.message); }
   }
