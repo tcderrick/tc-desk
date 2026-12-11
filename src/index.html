@@ -1251,11 +1251,39 @@ html.dark button.eodpb.on{background:#e6e8ec;color:#111317;border-color:#e6e8ec}
  /* deal buttons: Email keeps its place, More and Less share the row under it */
  .phbar>.btn.dmorebtn,.phbar>.btn.dmorebtn.on{order:1;flex:1 1 100%!important}
  .phbar.dshow>.btn[data-act=p-view],.phbar:has(.dmorebtn.on)>.btn[data-act=p-view]{order:2}
- /* critical dates: CR tags share one right edge */
- table.cdt2 tr:not(.mopen){grid-template-columns:minmax(0,1fr) 112px}
- table.cdt2 tr:not(.mopen) .cdhd{flex:1 1 auto}
- table.cdt2 tr:not(.mopen) .cdhd .cdlblin{flex:0 1 auto!important}
- table.cdt2 tr:not(.mopen) .cdhd .crtag{margin-left:auto}
+}
+
+@media (max-width:760px){
+ /* Critical dates on a phone. Closed: one tidy line (name, CR, date). Open: what you change most first, setup details last. */
+ html table.cdt2 tr:not(.mopen){grid-template-columns:minmax(0,1fr) 108px;min-height:58px}
+ html table.cdt2 tr:not(.mopen) .cdhd{flex:1 1 auto;flex-wrap:nowrap;min-width:0}
+ html table.cdt2 tr:not(.mopen) .cdhd .cdlblin{flex:1 1 0!important;width:0!important;min-width:0;pointer-events:none}
+ html table.cdt2 tr:not(.mopen) .cdhd .crtag{margin-left:6px}
+ html table.cdt2 tr:not(.mopen) .repctl{display:none}
+ html table.cdt2 tr.mopen{position:relative;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 12px;padding:12px 12px 10px}
+ html table.cdt2 tr.mopen td:first-child{display:contents}
+ html table.cdt2 tr.mopen .cdmore{position:absolute;left:10px;top:17px;padding:0}
+ html table.cdt2 tr.mopen .cdhd{grid-column:1/-1;order:0;padding-left:20px;flex-wrap:nowrap}
+ html table.cdt2 tr.mopen .cdhd .cdlblin{flex:1 1 0!important;width:0!important;font-size:16px!important;font-weight:700}
+ html table.cdt2 tr.mopen td[data-l="Status"]{order:1}
+ html table.cdt2 tr.mopen td[data-l="Completed on"]{order:2}
+ html table.cdt2 tr.mopen td[data-l="Deadline"]{order:3}
+ html table.cdt2 tr.mopen td[data-l="Follow up on"]{order:4;display:flex;flex-wrap:wrap;gap:0 6px;align-items:center}
+ html table.cdt2 tr.mopen td[data-l="Follow up on"]::before{flex:1 0 100%}
+ html table.cdt2 tr.mopen td[data-l="Follow up on"] input{flex:1 1 0;min-width:0}
+ html table.cdt2 tr.mopen td[data-l="Counted as"]{order:5}
+ html table.cdt2 tr.mopen td[data-l="Extended to / ETA"]{order:6}
+ html table.cdt2 tr.mopen td[data-l] input:not(.cddays),table.cdt2 tr.mopen td[data-l] select{width:100%}
+ html table.cdt2 tr.mopen .xreql{display:block;margin-top:8px}
+ html table.cdt2 tr.mopen .xreql .mut{display:block;font-size:11px;color:#667085;margin-bottom:2px}
+ html table.cdt2 tr.mopen .xreql input{font-size:14px;padding:4px 8px}
+ html table.cdt2 tr.mopen .repctl{grid-column:1/-1;order:7;margin:0!important;padding-top:10px;border-top:1px solid rgba(127,127,127,.25)}
+ html table.cdt2 tr.mopen .cdcode{grid-column:1/-1;order:8;display:flex!important;flex:none;padding:0!important;margin:0}
+ html table.cdt2 tr.mopen .cdcode::before{content:"Email code";font-family:inherit;margin-right:8px;color:#667085}
+ html table.cdt2 tr.mopen td.cdact{position:static!important;inset:auto!important;grid-row:auto!important;justify-content:flex-end!important;order:9;grid-column:1/-1!important;padding-top:8px!important;border-top:1px solid rgba(127,127,127,.25)!important;gap:14px}
+ html table.cdt2 tr.mopen td.cdact .ib{font-size:15px;padding:6px 10px;width:auto!important;height:auto!important;white-space:nowrap;flex:none;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px}
+ html table.cdt2 tr.mopen td.cdact [data-act="cont-del"]::after{content:" Remove";font-size:13px}
+ html table.cdt2 tr.mopen td.cdact [data-act="cd-email"]::after{content:" Email";font-size:13px}
 }
 /*DARK*/
 
