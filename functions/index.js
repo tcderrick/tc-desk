@@ -352,10 +352,23 @@ async function teamArchive(a, skip, markRead) {
     } catch (e) { /* not a Google Workspace mailbox, or no access */ }
   }
 }
+async function notMeGmail(a, lg) {
+  if (!a || !a.msgid || !lg || !(await isTeam(lg))) return;
+  const cfg = await setting('sending'); const P = await mailPref(lg).catch(() => ({})); const own = P && P.done;
+  const label = String(own ? (P.done.label || '') : (cfg.fmDoneLabel || '')); const read = own ? P.done.read !== false : cfg.fmDoneRead !== false;
+  const tok = await mailToken(lg, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
+  const j = await (await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + String(a.msgid).trim().replace(/[<>]/g, '')), { headers: H })).json();
+  const th = ((j.messages || [])[0] || {}).threadId; if (!th) return;
+  try { await mailLabel(lg, th, a.tx); } catch (e) {}
+  const ids = []; if (label.trim()) { try { ids.push(await gmLabelId(tok, label, lg)); } catch (e) {} }
+  await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${th}/modify`, { method: 'POST', headers: H, body: JSON.stringify({ addLabelIds: ids, removeLabelIds: read ? ['INBOX', 'UNREAD'] : ['INBOX'] }) });
+}
 const _fmDone = (async ev => {
   const b = ev.data.before && ev.data.before.exists ? dec(ev.data.before.data()) : null;
   const a = ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
   if (!b || !a || a.del) return; // new mail is handled when it's filed
+  // someone said it is not theirs: it leaves their own Gmail inbox, everyone else keeps it
+  { const was0 = b.notme || {}; for (const lg of Object.keys(a.notme || {})) { if (was0[lg] || !/@/.test(lg)) continue; try { await notMeGmail(a, lg.toLowerCase()); } catch (e) { console.warn('not me', e.message); } } }
   // assigned to someone: it leaves everyone else's inbox (the assignee keeps it)
   if (a.who && a.who !== b.who && !a.done) { try { await teamArchive(a, (lg, name) => String(name).trim().toLowerCase() === String(a.who).trim().toLowerCase(), false); } catch (e) { console.warn('assign archive', e.message); } }
   const was = !!b.done, now = !!a.done; if (was === now) return;
@@ -913,8 +926,49 @@ async function watchRenew(cfg) {
   await ref.set({ box, exp: +r.expiration || 0, at: Date.now() }); return true;
 }
 
-exports.mailIn = onMessagePublished({ topic: TOPIC, memory: '512MiB', timeoutSeconds: 300 }, async () => {
+/* Gmail tells us the moment mail arrives in (or is sent from) a teammate's own mailbox. We read just what changed and file any new
+   message that belongs to a conversation already followed for a deal. No waiting for the periodic check. */
+async function watchPeople(cfg) {
+  const ref = db.doc('srv/watchp'); const st = (await ref.get()).data() || {}; if (st.at && Date.now() - st.at < 6 * 3600e3) return;
+  const box = String(mailboxOf(cfg) || '').toLowerCase(); const people = new Set(ADMINS.map(x => String(x).toLowerCase()));
+  (await db.collection('logins').get()).docs.forEach(d => people.add(String(d.id).toLowerCase()));
+  const exp = Object.assign({}, st.exp || {}); const err = {};
+  for (const lg of people) {
+    if (!lg || lg === box) continue; const k = lg.replace(/\./g, '_'); if ((exp[k] || 0) > Date.now() + 2 * 864e5) continue;
+    try { const r = await gmail(lg, 'watch', { method: 'POST', json: { topicName: `projects/${PROJECT}/topics/${TOPIC}`, labelIds: ['INBOX', 'SENT'], labelFilterBehavior: 'INCLUDE' } }); exp[k] = +r.expiration || 0; }
+    catch (e) { err[k] = String(e.message || e).slice(0, 120); }
+  }
+  await ref.set({ at: Date.now(), exp, err });
+}
+async function rulePush(login, hid) {
+  login = String(login || '').toLowerCase(); if (!login || !(await isTeam(login))) return 0;
+  const ref = db.doc('srv/rp_' + login.replace(/[^\w@+-]/g, '_')); const st = (await ref.get()).data() || {};
+  if (!st.hid) { await ref.set({ hid: String(hid || ''), at: Date.now() }); return 0; }
+  let res; try { res = await gmail(login, `history?startHistoryId=${encodeURIComponent(st.hid)}&historyTypes=messageAdded&maxResults=200`); }
+  catch (e) { if (e.status === 404) { await ref.set({ hid: String(hid || ''), at: Date.now() }); return 0; } throw e; }
+  const byT = new Map();
+  (res.history || []).forEach(h => (h.messagesAdded || []).forEach(x => { const m = x.message; if (!m || !m.threadId || (m.labelIds || []).includes('DRAFT')) return; if (!byT.has(m.threadId)) byT.set(m.threadId, []); byT.get(m.threadId).push(m.id); }));
+  let filed = 0;
+  for (const [th, ids] of byT) {
+    const rref = db.doc('mailrule/' + (login + '_' + th).replace(/[^\w.@+-]/g, '_')); const rs = await rref.get(); if (!rs.exists) continue;
+    const r = dec(rs.data()); if (!r.tx) continue;
+    try {
+      const n = await mailThreadFile(login, th, r.tx, true, ids); filed += n || 0;
+      if (n) { try { await mailLabel(login, th, r.tx, r.label); } catch (e) {} }
+      const up = { chk: Date.now() }; if (n) up.last = Date.now(); if (Array.isArray(r.seen)) up.seen = [...new Set(r.seen.concat(ids))];
+      await rref.set(up, { merge: true });
+    } catch (e) { console.warn('rule push', e.message); }
+  }
+  await ref.set({ hid: String(res.historyId || hid || st.hid), at: Date.now(), filed: (st.filed || 0) + filed });
+  return filed;
+}
+exports.mailIn = onMessagePublished({ topic: TOPIC, memory: '512MiB', timeoutSeconds: 300 }, async ev => {
   const cfg = await setting('sending');
+  let who = '', hid = '';
+  try { const m = ev && ev.data && ev.data.message; const j = m && (m.json || JSON.parse(Buffer.from(m.data || '', 'base64').toString() || '{}')); who = String((j && j.emailAddress) || '').toLowerCase(); hid = String((j && j.historyId) || ''); } catch (e) {}
+  const box = String(mailboxOf(cfg) || '').toLowerCase();
+  if (who) { try { await rulePush(who, hid); } catch (e) { console.warn('rule push', who.split('@')[0], e.message); } }
+  if (who && who !== box) return; // a teammate's own mailbox: nothing else to do
   await withLock(() => mailCheck(cfg).then(() => status({ mailOk: true, mailErr: '' })).catch(e => status({ mailOk: false, mailErr: e.message })));
 });
 
@@ -1396,7 +1450,7 @@ async function postSweep() {
 }
 async function mailRuleSweep() {
   const ref = db.doc('srv/mailrules'); const st = (await ref.get()).data() || {};
-  if (st.at && Date.now() - st.at < 10 * 60e3) return; await ref.set({ at: Date.now() }, { merge: true });
+  if (st.at && Date.now() - st.at < 30 * 60e3) return; await ref.set({ at: Date.now() }, { merge: true });
   const rules = await db.collection('mailrule').get(); const t0 = Date.now();
   // new conversations first, then the ones checked longest ago, so a long list never leaves some waiting
   const order = rules.docs.map(d => ({ d, r: dec(d.data()) })).sort((a, b) => ((Array.isArray(a.r.seen) ? 1 : 0) - (Array.isArray(b.r.seen) ? 1 : 0)) || ((a.r.chk || 0) - (b.r.chk || 0))).map(x => x.d);
@@ -1455,6 +1509,7 @@ exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeo
   try { await oooSweep(); } catch (e) { console.error('ooo', e.message); }   try { await reqDocSweep(); } catch (e) { console.error('request sweep', e.message); }
   try { await fmMsgidFill(cfg); } catch (e) { console.error('msgid fill', e.message); }
   try { await watchRenew(cfg); p.watchOk = true; p.watchErr = ''; } catch (e) { p.watchOk = false; p.watchErr = e.message; }
+  try { await watchPeople(cfg); } catch (e) { console.error('watch people', e.message); }
   try { await withLock(() => mailCheck(cfg)); p.mailOk = true; p.mailErr = ''; } catch (e) { p.mailOk = false; p.mailErr = e.message; }
   await status(p);
 });

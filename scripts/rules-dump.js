@@ -1,16 +1,11 @@
-// One-off: add one team task (requested by the owner) to the shared Team tasks list.
+// Debug dump: are the teammates' mailboxes set up to notify the server when mail arrives (expiry dates and errors only).
 const admin = require('../functions/node_modules/firebase-admin');
 admin.initializeApp({ projectId: 'tc-desk' });
 const db = admin.firestore();
-const dec = d => (d && typeof d.__json === 'string') ? JSON.parse(d.__json) : d;
+const pt = t => t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 (async () => {
-  const ref = db.doc('settings/teamtasks'); const snap = await ref.get(); const raw = snap.exists ? snap.data() : null; const cur = raw ? dec(raw) : { id: 'teamtasks', list: [] };
-  const other = (await db.doc('settings/sdsecs').get()).data() || {}; const json = raw ? typeof raw.__json === 'string' : typeof other.__json === 'string';
-  const list = Array.isArray(cur.list) ? cur.list : [];
-  const text = 'Review the C.A.R. forms release/update for Dec 14 (email from Gene Hill, Quick Summary 12-2026 v3.pdf, in Team chat). Then update the listing and transaction checklists, and update the footer with the new change date (month and year).';
-  if (list.some(x => x.text === text)) { console.log('already there'); return; }
-  list.push({ id: 'tt' + Date.now().toString(36), text, who: '*', due: '2026-12-14', done: false, by: 'Derrick', at: Date.now() });
-  const doc = Object.assign({}, cur, { id: 'teamtasks', list });
-  await ref.set(json ? { __json: JSON.stringify(doc) } : doc);
-  console.log('team tasks now', list.length, 'stored as', json ? 'json' : 'plain');
+  const w = (await db.doc('srv/watchp').get()).data() || {};
+  console.log('WATCH set at', pt(w.at)); Object.keys(w.exp || {}).forEach(k => console.log('  ', k.split('@')[0].slice(0, 3), 'expires', pt(w.exp[k]))); Object.keys(w.err || {}).forEach(k => console.log('  ERR', k.split('@')[0].slice(0, 3), String(w.err[k]).replace(/[\w.+-]+@[\w.-]+/g, '[addr]')));
+  const sn = await db.collection('srv').get(); sn.docs.filter(d => /^rp_/.test(d.id)).forEach(d => { const x = d.data(); console.log('  cursor', d.id.slice(3, 6), 'at', pt(x.at), 'has id', !!x.hid, 'filed', x.filed || 0); });
+  const s = (await db.doc('settings/srvstatus').get()).data() || {}; console.log('STATUS ok', s.ok, 'mailOk', s.mailOk, 'mailErr', String(s.mailErr || '').slice(0, 80), 'at', pt(s.at));
 })().catch(e => { console.log('ERR', e.message); }).then(() => process.exit(0));
