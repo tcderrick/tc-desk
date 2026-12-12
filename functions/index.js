@@ -456,8 +456,11 @@ async function importFull(box, id, hit, extra) {
   if (mid0) { const dup = await db.collection('fmail').where('msgid', '==', mid0).limit(3).get(); if (dup.docs.some(d => { const x = dec(d.data()); return x.tx === hit.id && !x.del; })) return null; }
   // an older copy filed without its Message-ID (the browser's backup filing): same deal, sender, subject and minute. Give it the ID and stop here.
   try { const fa0 = addrOf(hd.from), sj0 = String(hd.subject || '').trim(), dt0 = +m.internalDate || 0; const nrm = v => String(v || '').replace(/&#39;|&quot;|&amp;|&lt;|&gt;/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 60); const sn0 = nrm(m.snippet);
-    if (fa0 && dt0) { const same = await db.collection('fmail').where('tx', '==', hit.id).get(); const tw = same.docs.find(d => { const x = dec(d.data()); return d.id !== id && !x.del && !x.msgid && addrOf(x.from) === fa0 && String(x.subject || '').trim() === sj0 && Math.abs((+x.date || 0) - dt0) < 3 * 60e3 && nrm(x.snippet) === sn0; });
-      if (tw) { if (mid0) { const x = dec(tw.data()); x.msgid = mid0; await tw.ref.set(enc(clean(x))); } return null; } } } catch (e) { console.warn('twin check', e.message); }
+    if (fa0 && dt0) {
+      // only copies filed without an ID can match, and there are rarely any: look the deal's list up once every few minutes, not once per email
+      let c = _twinC[hit.id]; if (!c || Date.now() - c.at > 3 * 60e3) { const same = await db.collection('fmail').where('tx', '==', hit.id).get(); c = _twinC[hit.id] = { at: Date.now(), list: same.docs.map(d => ({ id: d.id, x: dec(d.data()) })).filter(o => !o.x.del && !o.x.msgid).map(o => ({ id: o.id, from: addrOf(o.x.from), subject: String(o.x.subject || '').trim(), date: +o.x.date || 0, sn: nrm(o.x.snippet) })) }; const ks = Object.keys(_twinC); if (ks.length > 200) ks.slice(0, 100).forEach(k => delete _twinC[k]); }
+      const tw = c.list.find(o => o.id !== id && o.from === fa0 && o.subject === sj0 && Math.abs(o.date - dt0) < 3 * 60e3 && o.sn === sn0);
+      if (tw) { if (mid0) { const ref2 = db.doc('fmail/' + tw.id); const s2 = await ref2.get(); if (s2.exists) { const x = dec(s2.data()); x.msgid = mid0; await ref2.set(enc(clean(x))); } c.list = c.list.filter(o => o.id !== tw.id); } return null; } } } catch (e) { console.warn('twin check', e.message); }
   const o = walk(m.payload, { html: '', text: '', atts: [] }); const atts = [];
   for (let i = 0; i < o.atts.length; i++) {
     const a = o.atts[i]; const meta = { name: a.name, type: a.type, size: a.size, n: 0 };
@@ -482,7 +485,7 @@ async function importFull(box, id, hit, extra) {
     if (ours) rec.done = { by: 'Sent by the team', at: Date.now(), auto: true }; } catch (e) { console.warn('ours', e.message); }
   Object.assign(rec, extra.rec || {});
   await db.doc('fmail/' + id).set(rec);
-  try { await ruleFanout(box, hit.id, hd, mid0); } catch (e) { console.warn('fanout', e.message); }
+  try { await ruleFanout(box, hit.id, hd, mid0, m.threadId); } catch (e) { console.warn('fanout', e.message); }
   // Keep the team inbox clean: once filed, take the copy out of the Inbox (it stays in All Mail / Sent and on the deal).
   if (!extra.rec || !extra.rec.login) { try { await fmSkipInbox(box, id, rec, hd); } catch (e) { console.warn('skip inbox', e.message); } }
   return { rec, addr: hit.addr };
@@ -859,11 +862,14 @@ async function fmDraftSweep(cfg) {
 }
 /* When an email is filed from one teammate's mailbox, the other teammates on it get the same conversation followed in their own Gmail,
    so a reply any of them sends from Gmail lands on the deal too (the conversation has a different ID in each mailbox). */
-async function ruleFanout(fromBox, txId, hd, mid) {
+const _twinC = {}; const _fanC = {};
+async function ruleFanout(fromBox, txId, hd, mid, srcThread) {
   if (!mid || !txId) return;
   if (!_teamMails.at || Date.now() - _teamMails.at > 10 * 60e3) _teamMails = { at: Date.now(), set: new Set((await db.collection('members').get()).docs.map(d => String(dec(d.data()).email || '').toLowerCase()).filter(Boolean)) };
   const on = [...new Set(splitList([hd.from, hd.to, hd.cc].filter(Boolean).join(',')).map(addrOf))].filter(a => a && a !== String(fromBox).toLowerCase() && _teamMails.set.has(a)).slice(0, 4);
   for (const b of on) {
+    // one look per conversation per teammate is enough: the rest of its emails belong to the same conversation
+    const fk = b + '|' + (srcThread || mid); if (_fanC[fk] && Date.now() - _fanC[fk] < 15 * 60e3) continue; _fanC[fk] = Date.now(); { const ks = Object.keys(_fanC); if (ks.length > 500) ks.slice(0, 250).forEach(k => delete _fanC[k]); }
     try {
       const r = await gmail(b, 'messages?maxResults=1&q=' + encodeURIComponent('rfc822msgid:' + String(mid).replace(/[<>]/g, '')));
       const m = (r.messages || [])[0]; if (!m || !m.threadId) continue;
@@ -1185,7 +1191,7 @@ async function mailLabel(login, thread, txId, name) {
   const id = await gmLabelId(tok, nm, login);
   await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${thread}/modify`, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ addLabelIds: [id] }) });
 }
-exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB', timeoutSeconds: 300 }, async ev => {
+exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB', cpu: 1, concurrency: 4, timeoutSeconds: 300, maxInstances: 8 }, async ev => {
   const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
   try {
     const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
@@ -1196,7 +1202,7 @@ exports.mailFile = onDocumentCreated({ document: 'mailfile/{id}', memory: '1GiB'
   } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200) }, { merge: true }); }
 });
 // Archive / read / unread / trash in the writer's own Gmail (mailact/{id} = { login, thread, act }).
-exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '256MiB', maxInstances: 10 }, async ev => {
+exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '512MiB', cpu: 1, concurrency: 20, maxInstances: 10 }, async ev => {
   const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
   try {
     const login = String(r.login || '').toLowerCase(); if (!login || !(await isTeam(login))) throw new Error('Not a team mailbox');
@@ -1916,7 +1922,7 @@ async function chatReply(box, id, tok) {
 }
 
 /* Every change to a file email: the done / assigned handling in Gmail, and @mention notifications. One function for both. */
-exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '256MiB', maxInstances: 10 }, async ev => {
+exports.fmDoneGmail = onDocumentWritten({ document: 'fmail/{id}', memory: '512MiB', cpu: 1, concurrency: 40, maxInstances: 10 }, async ev => {
   const R = await Promise.allSettled([_fmDone(ev), _fmMention(ev)]);
   R.forEach(x => { if (x.status === 'rejected') console.error('file email change', x.reason && x.reason.message); });
 });
