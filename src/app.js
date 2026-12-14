@@ -2778,7 +2778,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t||!t.matches)return
    The app keeps cdq/<deal> ready for the server: the open dates, who gets the email and the wording. The server decides each
    send day which dates are due for a reminder (so many days before, the day of, then every N days until the date is done). */
 const CDA_DEF={before:[5,2],dayOf:true,after:1,hour:9,msg:'',subj:'',hi:'',done:true,toK:null,ccK:null};
-const CDA_ROLES=['rep:ag','rep:co','rep:cl','rep:tc','oth:ag','oth:tc','esc','lender','comp','ocomp','me','fe'];
+const CDA_ROLES=['rep:ag','rep:co','rep:cl','rep:tc','oth:ag','oth:co','oth:tc','esc','lender','comp','ocomp','me','fe'];
 const CDA_MSG='This is a reminder about the dates below. Please let us know once each one is taken care of, or if anything has changed.';
 const CDA_B=[10,7,5,3,2,1];
 /* one template for deals where we represent the buyer and one for the seller side (listings and seller-side deals). Each starts from the shared settings. */
@@ -2813,7 +2813,9 @@ function cdaListHtml(items,day,done){const fm=d=>new Date(d+'T12:00:00Z').toLoca
  const G=[['Past due','#b3202a',items.filter(i=>i.due<day)],['Due today','#b54708',items.filter(i=>i.due===day)],['Coming up','#101828',items.filter(i=>i.due>day)]];
  const li=i=>{const n=cdaDiff(i.due,day);const when=n<0?`was due ${fm(i.due)} (${-n} day${n===-1?'':'s'} ago)`:n===0?`due today, ${fm(i.due)}`:`due ${fm(i.due)} (${n===1?'tomorrow':'in '+n+' days'})`;return `<li style="margin:4px 0"><b>${esc(i.label)}</b> <span style="color:#475467">${when}</span></li>`};
  return G.filter(g=>g[2].length).map(g=>`<p style="margin:12px 0 2px"><b style="color:${g[1]}">${g[0]}</b></p><ul style="margin-top:2px">${g[2].map(li).join('')}</ul>`).join('')+((done||[]).length?`<p style="margin:12px 0 2px"><b style="color:#027a48">Completed</b></p><ul style="margin-top:2px">${done.map(i=>`<li style="margin:4px 0;color:#667085"><s>${esc(i.label)}</s> <span style="font-size:12px">${i.w==='waived'?'waived':'completed'}${i.on?' '+fm(i.on):''}</span></li>`).join('')}</ul>`:'')}
-function cdaHead(names,cf,addr){const msg=String(cf.msg||'').trim()||CDA_MSG;const typed=String(cf.hi||'').trim();const hi=typed?typed.replace(/\{names\}/gi,names||'there'):/^\s*(hi|hello|hey|dear|good (morning|afternoon|evening))\b/i.test(msg)?'':(names?'Hi '+names+',':'Hello,');
+/* the reminder wording takes the same codes as email templates: {names} or {{to_first}} for the To line, {address} or {{address}} for the property */
+const cdaFill=(t,names,addr)=>String(t||'').replace(/\{\{?\s*(names|to_first)\s*\}\}?/gi,names||'there').replace(/\{\{?\s*address\s*\}\}?/gi,addr||'this file');
+function cdaHead(names,cf,addr){const msg=cdaFill(String(cf.msg||'').trim()||CDA_MSG,names,addr);const typed=String(cf.hi||'').trim();const hi=typed?cdaFill(typed,names,addr):/^\s*(hi|hello|hey|dear|good (morning|afternoon|evening))\b/i.test(msg)?'':(names?'Hi '+names+',':'Hello,');
  return {hi,msg,head:`<div style="font-family:Arial,sans-serif;font-size:14px;color:#101828">${hi?`<p>${esc(hi)}</p>`:''}<p>${esc(msg).replace(/\n/g,'<br>')}</p><p style="margin-bottom:0">Property: <b>${esc(addr)}</b></p>`}}
 /* the greeting names the people the email is addressed to (the To line), whoever they are */
 function cdaToNames(tx,to){const out=[];let P=[];try{P=emPeople(tx)}catch(e){}String(to||'').split(/[,;]+/).map(x=>x.trim()).filter(Boolean).forEach(x=>{const m=x.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);let nm=m?m[1].trim():'';const em=(m?m[2]:x).trim().toLowerCase();if(!nm){const p=P.find(y=>String(y.em||'').toLowerCase()===em);if(p&&p.n)nm=p.n;else{const mb=(S.members||[]).find(y=>String(y.email||'').toLowerCase()===em);if(mb)nm=mb.name||''}}
@@ -2822,7 +2824,7 @@ function cdaToNames(tx,to){const out=[];let P=[];try{P=emPeople(tx)}catch(e){}St
 function cdaMail(tx,cf){cf=cf||cdaCfg(tx);const addr=tx.f.address||'this file';let names='';try{names=cdaToNames(tx,cf.to)}catch(e){}
  const {hi,msg,head}=cdaHead(names,cf,addr);
  const sg=sigText();const tail=`<p>Thank you,</p>${sg?(isHTML(sg)?sg:esc(sg).replace(/\n/g,'<br>')):`<div style="border-top:2px solid #c8102e;padding-top:6px;font-size:13px;line-height:1.5">${sigBody()}</div>`}</div>`;
- const subject=String(cf.subj||'').trim()?String(cf.subj).trim().replace(/\{address\}/gi,addr):`Critical dates reminder | ${addr}`;
+ const subject=String(cf.subj||'').trim()?cdaFill(String(cf.subj).trim(),names,addr):`Critical dates reminder | ${addr}`;
  return {to:cf.to||'',cc:cf.cc||'',subject,head,tail,hi,msg,addr}}
 const _cdaT={};
 function cdaSync(tx){if(!db||window.TCD_WS||!tx||!tx.id)return;if(!tx.cdAuto&&!(S._cdq||{})[tx.id])return;clearTimeout(_cdaT[tx.id]);_cdaT[tx.id]=setTimeout(()=>{try{cdaSyncNow(getTx(tx.id)||tx)}catch(e){console.warn('cdq',e)}},900)}
@@ -2900,7 +2902,7 @@ function cdaTplEd(){const SD=S.cdaSide==='seller'?'seller':'buyer';const T=cdaTe
  const before=[...new Set((Array.isArray(T.before)?T.before:[]).map(n=>+n).filter(n=>n>0))].sort((a,b)=>b-a);const toK=Array.isArray(T.toK)?T.toK:['rep:ag'];const ccK=Array.isArray(T.ccK)?T.ccK:['fe'];
  const day=today();const items=[{label:'Initial deposit (EMD)',due:cdaAdd(day,-1)},{label:'Loan contingency',due:day},{label:'Appraisal contingency',due:cdaAdd(day,2)}];const done=T.done!==false?[{label:'Seller delivery of documents',on:cdaAdd(day,-3),w:'done'}]:[];
  const H=cdaHead('Anna',T,'123 Sample St, Oakland');const sg=sigText();const tail=`<p>Thank you,</p>${sg?(isHTML(sg)?sg:esc(sg).replace(/\n/g,'<br>')):`<div style="border-top:2px solid #c8102e;padding-top:6px;font-size:13px;line-height:1.5">${sigBody()}</div>`}</div>`;
- const subj=String(T.subj||'').trim()?String(T.subj).trim().replace(/\{address\}/gi,'123 Sample St, Oakland'):'Critical dates reminder | 123 Sample St, Oakland';
+ const subj=String(T.subj||'').trim()?cdaFill(String(T.subj).trim(),'Anna','123 Sample St, Oakland'):'Critical dates reminder | 123 Sample St, Oakland';
  const roles=(w,K)=>`<div class="row" style="gap:6px;flex-wrap:wrap">${CDA_ROLES.map(k=>`<label class="daychip ${K.includes(k)?'on':''}"><input type="checkbox" data-cdatk="${w}|${k}" ${K.includes(k)?'checked':''} ${dis}>${esc(roleLbl(k))}</label>`).join('')}</div>`;
  const R=cdrList();const dates=contTpl().map(r=>({v:r.k||r.label,l:r.label||r.k})).filter(x=>x.v);const W=[[-5,'5 days before it is due'],[-3,'3 days before it is due'],[-2,'2 days before it is due'],[-1,'the day before it is due'],[0,'on the due date'],[1,'1 day after it is due'],[2,'2 days after it is due'],[3,'3 days after it is due'],[5,'5 days after it is due'],[7,'a week after it is due']];
  const tpls=(S.email||[]).slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
@@ -2913,7 +2915,7 @@ function cdaTplEd(){const SD=S.cdaSide==='seller'?'seller':'buyer';const T=cdaTe
  return `<div class="card"><div class="row between" style="gap:10px;flex-wrap:wrap"><h3 style="margin:0">Reminder email</h3><span class="seg"><button class="${SD==='buyer'?'on':''}" data-cdaside="buyer">When we represent the buyer</button><button class="${SD==='seller'?'on':''}" data-cdaside="seller">When we represent the seller</button></span></div><p class="hint" style="margin-top:6px">This is the email that Automatic email reminders sends from a deal's Critical dates tab. There is one for each side: wording, recipients and timing are all separate. ${SD==='seller'?'This one is used on listings and on deals where you represent the seller.':'This one is used on deals where you represent the buyer, and on dual deals.'} Each deal is still turned on from its own Critical dates tab after someone checks the dates.</p>
  <div class="cdatpl"><div>
   <label class="f">Subject<input data-cdat="subj" value="${esc(T.subj||'')}" placeholder="Critical dates reminder | {address}" ${dis}><span class="hint">{address} becomes the property address.</span></label>
-  <label class="f">Greeting<input data-cdat="hi" value="${esc(T.hi||'')}" placeholder="Hi {names}," ${dis}><span class="hint">{names} becomes the first names of the people in the To line.</span></label>
+  <label class="f">Greeting<input data-cdat="hi" value="${esc(T.hi||'')}" placeholder="Hi {names}," ${dis}><span class="hint">{names} or {{to_first}} becomes the first names of the people in the To line.</span></label>
   <label class="f">Message<textarea data-cdat="msg" rows="4" placeholder="${esc(CDA_MSG)}" ${dis}>${esc(T.msg||'')}</textarea></label>
   <label class="row small" style="gap:6px;margin:6px 0 12px"><input type="checkbox" data-cdat="done" ${T.done!==false?'checked':''} ${dis} style="width:auto">List the dates that are already completed at the bottom</label>
   <div class="small mut" style="margin:10px 0 4px">To</div>${roles('to',toK)}
