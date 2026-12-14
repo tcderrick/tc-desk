@@ -125,7 +125,7 @@ function liveCol(path, next, err) {
 }
 
 /* ---------- login screen ---------- */
-const shell = html => { $('#app').innerHTML = `<div class="login"><div class="lbox"><div class="brand big"><img src="/favicon.svg" width="30" height="30" alt="">TC Desk</div>${html}</div></div>`; };
+const shell = html => { $('#app').innerHTML = `<div class="login"><div class="lbox"><div class="brand big"><img src="/favicon.svg" width="30" height="30" alt="">TC Desk</div>${html}<p class="mut" style="font-size:12.5px;margin:16px 0 0;text-align:center">By continuing you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>, which explains how TC Desk uses Google data.</p></div></div>`; };
 let linkBusy = false;
 const SU_ROLES = [['agent', "I'm an agent"], ['client', "I'm a buyer or seller"], ['lender', "I'm a lender"], ['escrow', "I'm with escrow or title"], ['other', 'Other']];
 let suMode = /[?&](signup|start)\b/.test(location.search);
