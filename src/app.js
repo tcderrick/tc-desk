@@ -5544,10 +5544,17 @@ function mailCompClose(discard){const M=MV();const c=M.comp;if(!c)return;M._dClo
 /* Email fields ({{buyer_first}}, {{sum_dates}}…) work in Email tab and File email replies too, from the deal the conversation is filed to */
 function mailCompTx(){const M=MV();const c=M.comp;if(!c)return null;const th=M.th[c.thid];let t=th?mailFiledTx(th):null;if(!t&&S.view==='detail')t=getTx();return t||null}
 function mailFillCodes(ed){const tx=mailCompTx();if(!tx||!ed)return false;const m=mergeMap(tx);
- const h0=ed.innerHTML;const h1=h0.replace(/(<span class="mcode"[^>]*>\s*)?\{\{\s*([a-z0-9_]+)\s*\}\}(\s*<\/span>)?/gi,(all,a,k)=>{if(/^(else)$/i.test(k))return all;if(typeof SUMF!=='undefined'&&SUMF[k]){const v=sumField(tx,k);return v?v.html:all}const v=m[k];return v===undefined||v===null||v===''?all:esc(String(v)).replace(/\n/g,'<br>')});
+ const h0=ed.innerHTML;const h1=h0.replace(/(<span class="mcode"[^>]*>\s*)?\{\{\s*([a-z0-9_]+)\s*\}\}(\s*<\/span>)?/gi,(all,a,k)=>{k=String(k).toLowerCase();if(/^(else)$/i.test(k))return all;if(typeof SUMF!=='undefined'&&SUMF[k]){const v=sumField(tx,k);return v?v.html:all}const v=m[k];return v===undefined||v===null||v===''?all:esc(String(v)).replace(/\n/g,'<br>')});
  if(h1===h0)return false;ed.innerHTML=h1;try{ed.dispatchEvent(new Event('input',{bubbles:true}))}catch(e){}return true}
 document.addEventListener('focusout',e=>{const ed=e.target&&e.target.closest&&e.target.closest('#mcBody');if(ed&&/\{\{\s*[a-z0-9_]+\s*\}\}/i.test(ed.textContent))mailFillCodes(ed)},true);
-async function mailCompSend(){const M=MV();{const ed=$('#mcBody');if(ed&&/\{\{\s*[a-z0-9_]+\s*\}\}/i.test(ed.textContent))mailFillCodes(ed)}mailCompRead();const c=M.comp;if(!c)return;M._dClosed=c.thid;if(!String(c.to).trim()){toast('Add who it goes to');$('#mcTo')&&$('#mcTo').focus();return}if(c.mode!=='fwd'&&!String(c.body).trim()){$('#mcBody')&&$('#mcBody').focus();return}
+
+/* a code fills in as soon as its closing braces are typed, and the cursor stays right after it */
+let _mcFilling=false;document.addEventListener('input',ev=>{if(_mcFilling||ev.isComposing)return;const ed=ev.target&&ev.target.closest&&ev.target.closest('#mcBody');if(!ed||!/\{\{\s*[a-z0-9_]+\s*\}\}/i.test(ed.textContent))return;
+ const sl=window.getSelection();if(!sl||!sl.rangeCount||!sl.isCollapsed||!ed.contains(sl.anchorNode))return;
+ _mcFilling=true;try{const mk=document.createElement('span');mk.id='mcCaretMk';sl.getRangeAt(0).cloneRange().insertNode(mk);
+  const did=mailFillCodes(ed);const now=ed.querySelector('#mcCaretMk');if(now){const nr=document.createRange();nr.setStartAfter(now);nr.collapse(true);sl.removeAllRanges();sl.addRange(nr);now.remove()}
+  if(did)mailCompRead()}catch(er){const left=ed.querySelector('#mcCaretMk');if(left)left.remove()}_mcFilling=false},true);
+ async function mailCompSend(){const M=MV();{const ed=$('#mcBody');if(ed&&/\{\{\s*[a-z0-9_]+\s*\}\}/i.test(ed.textContent))mailFillCodes(ed)}mailCompRead();const c=M.comp;if(!c)return;M._dClosed=c.thid;if(!String(c.to).trim()){toast('Add who it goes to');$('#mcTo')&&$('#mcTo').focus();return}if(c.mode!=='fwd'&&!String(c.body).trim()){$('#mcBody')&&$('#mcBody').focus();return}
  if(!(window.tcdMail.viaServer&&window.tcdMail.viaServer())&&!window.tcdMail.connected()){try{await window.tcdMail.connect()}catch(e){toast('Gmail did not connect: '+(e.message||e));return}}
  clearTimeout(M._dt);const snap=Object.assign({},c);const files=(c.files||[]).slice();const th=M.th[c.thid];const built=mailCompBuild(c);
  M.comp=null;try{localStorage.removeItem('tcd_mlc_'+snap.thid)}catch(e){}const p=$('#mlPane');if(p&&M.sel===snap.thid){p.innerHTML=mailPaneHTML();mailPaneAfter()}fmCompRedraw();
