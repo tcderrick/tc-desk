@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:45}
+:root{--cssv:46}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1464,7 +1464,9 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  html body:has(#setNav) .uchip{display:block!important}
  /* deal cards: badges stay on one line */
  .tcard .own{gap:6px}
- .tcard .cdrow{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;justify-content:flex-start!important;min-width:0;margin-left:4px}
+ .tcard .cdrow{flex-wrap:nowrap!important;overflow:hidden;justify-content:flex-start!important;min-width:0;margin-left:0}
+ .tcard .own .stopen:has(+ .cdrow:not(.cdrow0)){display:none}
+ .tcard .cdrow.cdmany{gap:3px!important}.tcard .cdrow.cdmany .cdover{font-size:10px;padding:1px 6px 1px 2px;gap:3px}.tcard .cdrow.cdmany .nbadge{min-width:14px;padding:0 4px;font-size:9.5px}
  .tcard .cdrow::before{content:"";flex:1 0 0}
  .tcard .cdrow::-webkit-scrollbar{display:none}
  .tcard .cdover{flex:none}
