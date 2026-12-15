@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:44}
+:root{--cssv:45}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1413,7 +1413,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  html body .uchip>button{width:30px!important;height:30px!important}
  html body .uchip .ucm{left:auto!important;right:0!important;bottom:auto!important;top:38px!important}
  html:has(.mlwrap.mlwide.mlwsel) .uchip,html:has(.fmgrid.fmmob) .uchip,body:has(#modal:not(.hidden)) .uchip{display:none!important}
- body:has(#app .cin) #tcBub,html:has(.fmgrid.fmmob) #tcBub{display:none!important}
+ html:has(.fmgrid.fmmob) #tcBub{display:none!important}
  /* chat */
  .cin .btn.pri{min-height:44px;min-width:66px;font-size:15px}
  html.pcfitm .cin{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
@@ -1457,6 +1457,33 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .fmmob .fmmsg.rcxo .mlrcd{display:block!important;margin:6px 10px 8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--gray);font-size:13px}
  .fmmob .fmatrow{flex-wrap:wrap}.fmmob .fmatbtns{margin-left:0;flex-wrap:wrap;width:100%}
  .fmmob .mlchip{max-width:100%}
+}
+@media (max-width:760px){
+ /* account button: only on Settings */
+ html body .uchip{display:none!important}
+ html body:has(#setNav) .uchip{display:block!important}
+ /* deal cards: badges stay on one line */
+ .tcard .own{gap:6px}
+ .tcard .cdrow{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;justify-content:flex-start!important;min-width:0;margin-left:4px}
+ .tcard .cdrow::before{content:"";flex:1 0 0}
+ .tcard .cdrow::-webkit-scrollbar{display:none}
+ .tcard .cdover{flex:none}
+ /* open email: the More panel sits above the subject and only holds what the top bar does not */
+ .mlwsel .mlph{display:flex;flex-direction:column}
+ .mlwsel .mlph.mtopen .mltools{order:-1;margin:0 0 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px}
+ .mlwsel .mltools .mlrgrp{display:contents}
+ .mlwsel .mltools>.btn,.mlwsel .mltools .mlrgrp>.btn{width:100%;justify-content:flex-start;text-align:left;padding:10px 12px;opacity:1}
+ .mlwsel .mltools [data-mail="done"],.mlwsel .mltools [data-mail="archive"],.mlwsel .mltools [data-mail="lblmenu"],.mlwsel .mltools [data-mail="snoozemenu"],.mlwsel .mltools [data-mail="trash"],.mlwsel .mltools [data-mail="reply"],.mlwsel .mltools [data-mail="fwd"],.mlwsel .mltools .mltsep{display:none!important}
+ .fmmob .fmbody>.fmtop{display:flex!important;flex-direction:column!important}
+ .fmmob .fmbody.fxo .fmtacts{order:-1;display:grid!important;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+ .fmmob .fmtacts>.btn{width:100%;text-align:left;padding:10px 12px}
+ .fmmob .fmtacts [data-fmsnz],.fmmob .fmtacts [data-act="fm-share"]{display:none!important}
+ /* Documents tab */
+ .sdrow{align-items:flex-start!important}
+ .sdrow .sdmain>.sdnm,.dsrow .sdmain>.sdnm{flex:1 1 100%!important;width:100%!important;min-width:0!important;max-width:none!important;text-overflow:ellipsis}
+ .dsrow{flex-wrap:nowrap!important}
+ .sdsec.sd-now>.row.between:first-child{position:sticky;top:calc(var(--hdrh,56px) + var(--tabsh,0px));z-index:3;background:var(--card,#fff);margin:-12px -12px 6px;padding:10px 12px;border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
+ html.dark .sdsec.sd-now>.row.between:first-child{background:#222222}
 }
 /*DARK*/
 
