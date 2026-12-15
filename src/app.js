@@ -5739,11 +5739,18 @@ function mailMod(thid,add,rm,names,move){const M=MV();const th=M.th[thid];if(!th
  setTimeout(()=>mailCounts(true),3000);setTimeout(()=>{if(!MV().comp)mailRefreshThread(thid)},3500)}
 /* ---- wrong deal: take a filed conversation back off it ---- */
 function mailUnfile(thid){const M=MV();const th=M.th[thid];const t=th&&mailFiledTx(th);if(!t)return;
- confirmBox(`Take this conversation off <b>${esc(t.f.address||'the deal')}</b>?<br><br><span class="small">Its emails come off the deal's File email tab, new replies stop filing there, and TC Desk won't suggest that deal for it again.</span>`,'Unfile',()=>{
+ confirmBox(`Take this conversation off <b>${esc(t.f.address||'the deal')}</b>?<br><br><span class="small">Its emails come off the deal's File email tab for the whole team, new replies stop filing there, and TC Desk won't suggest that deal for it again.</span>`,'Unfile',()=>{
   const me=mailMe();const sender=mailAddrs(th.first.from)[0];const p=prefs();p.mailNever=Object.assign({},p.mailNever,{[thid+'|'+t.id]:Date.now()});if(sender&&th.bulk)p.mailNever[sender+'|'+t.id]=Date.now();
   const nk=Object.keys(p.mailNever);if(nk.length>400)nk.sort((a,b)=>p.mailNever[a]-p.mailNever[b]).slice(0,nk.length-400).forEach(k=>delete p.mailNever[k]);
   if(sender&&(p.mailLearn||{})[sender]===t.id){p.mailLearn=Object.assign({},p.mailLearn);delete p.mailLearn[sender]}saveLS();try{syncPrefs()}catch(e){}
-  if(M.filedNow)delete M.filedNow[thid];S.fmail=(S.fmail||[]).filter(x=>!(x.thread===thid&&String(x.login||'').toLowerCase()===me&&x.tx===t.id));S.mailRules=(S.mailRules||[]).filter(r=>!(r.thread===thid&&r.login===me));
+  if(M.filedNow)delete M.filedNow[thid];
+   /* the same emails filed to this deal through a teammate's mailbox come off too, or the conversation would still show as filed */
+   try{const oth=mailRecsOf(th).filter(x=>x.tx===t.id&&!x.del&&!(x.thread===thid&&String(x.login||'').toLowerCase()===me));const gone=new Set(oth.map(x=>x.id));
+    oth.forEach(rec=>{(async()=>{try{await db.collection('fmail').doc(rec.id).set({id:rec.id,tx:rec.tx,del:true,date:rec.date||0,delWhy:'unfiled'});await db.collection('fmbody').doc(rec.id).delete();for(let i=0;i<(rec.atts||[]).length;i++)for(let c=0;c<((rec.atts[i]||{}).n||0);c++)await db.collection('fmatt').doc(rec.id+'_'+i+'_'+c).delete()}catch(e){dbErr(e)}})()});
+    (S.mailRules||[]).filter(r=>r.tx===t.id&&oth.some(x=>x.thread&&x.thread===r.thread&&String(x.login||'').toLowerCase()===String(r.login||'').toLowerCase())).forEach(r=>{if(r.id)db.collection('mailrule').doc(r.id).delete().catch(dbErr)});
+    S.mailRules=(S.mailRules||[]).filter(r=>!(r.tx===t.id&&oth.some(x=>x.thread&&x.thread===r.thread&&String(x.login||'').toLowerCase()===String(r.login||'').toLowerCase())));
+    S.fmail=(S.fmail||[]).filter(x=>!gone.has(x.id))}catch(e){console.warn('unfile others',e)}
+   S.fmail=(S.fmail||[]).filter(x=>!(x.thread===thid&&String(x.login||'').toLowerCase()===me&&x.tx===t.id));S.mailRules=(S.mailRules||[]).filter(r=>!(r.thread===thid&&r.login===me));
   const lbl=mailPropLabel(t);const lo=lbl&&(M.labels||[]).find(x=>x.name.toLowerCase()===lbl.toLowerCase());if(lo)th.labels=th.labels.filter(x=>x!==lo.id);
   mailAct(thid,'unfile',{tx:t.id,label:lbl||''});renderMail();toast('Taken off '+(t.f.address||'the deal'))})}
 /* ---- TC Desk actions on an email: send to chat, add a task, add an expense ---- */
