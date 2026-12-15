@@ -946,6 +946,22 @@ async function watchPeople(cfg) {
   }
   await ref.set({ at: Date.now(), exp, err });
 }
+/* An email that was filed onto a deal from a teammate's own inbox gets the same "New email" notification as mail sent to the
+   file address. Mail the team sent is skipped, and the same email arriving in several inboxes notifies once. */
+async function ruleNotify(ids, txId) {
+  const items = [];
+  let addr = '';
+  for (const col of ['transactions', 'archive']) { const t = await db.doc(col + '/' + txId).get(); if (t.exists) { addr = ((dec(t.data()).f) || {}).address || ''; break; } }
+  for (const id of ids) {
+    const d = await db.doc('fmail/' + id).get(); if (!d.exists) continue;
+    const rec = Object.assign({ id }, dec(d.data())); if (rec.del || rec.done) continue;
+    const from = String(addrOf(rec.from || '') || '').toLowerCase(); if (!from || (await isTeam(from))) continue;
+    const key = String(rec.msgid || id).replace(/[^\w.@+-]/g, '_').slice(0, 200);
+    try { await db.doc('pushseen/' + key).create({ at: Date.now() }); } catch (e) { continue; }
+    items.push({ rec, addr });
+  }
+  if (items.length) await notify(items);
+}
 async function rulePush(login, hid) {
   login = String(login || '').toLowerCase(); if (!login || !(await isTeam(login))) return 0;
   const ref = db.doc('srv/rp_' + login.replace(/[^\w@+-]/g, '_')); const st = (await ref.get()).data() || {};
@@ -960,6 +976,7 @@ async function rulePush(login, hid) {
     const r = dec(rs.data()); if (!r.tx) continue;
     try {
       const n = await mailThreadFile(login, th, r.tx, true, ids); filed += n || 0;
+      if (n) { try { await ruleNotify(ids, r.tx); } catch (e) { console.warn('rule notify', e.message); } }
       if (n) { try { await mailLabel(login, th, r.tx, r.label); } catch (e) {} }
       const up = { chk: Date.now() }; if (n) up.last = Date.now(); if (Array.isArray(r.seen)) up.seen = [...new Set(r.seen.concat(ids))];
       await rref.set(up, { merge: true });
