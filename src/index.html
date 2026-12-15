@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:48}
+:root{--cssv:49}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1415,8 +1415,10 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  html:has(.mlwrap.mlwide.mlwsel) .uchip,html:has(.fmgrid.fmmob) .uchip,body:has(#modal:not(.hidden)) .uchip{display:none!important}
  html:has(.fmgrid.fmmob) #tcBub{display:none!important}
  /* chat */
- .cin .btn.pri{min-height:44px;min-width:66px;font-size:15px;align-self:stretch;margin:0;box-sizing:border-box}
- .cin textarea{margin:0;box-sizing:border-box;align-self:stretch;height:auto!important;min-height:46px}
+ .cin{align-items:center!important}
+ .cin .btn.pri{height:38px;min-height:0;min-width:62px;padding:0 14px;font-size:14px;align-self:center;margin:0;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center}
+ .cin textarea{margin:0;box-sizing:border-box}
+ .cin .cattstack{align-self:center}
  html.pcfitm .cin{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 6px)}
  /* deal cards */
  .tcard .cdrow{margin-left:8px;gap:4px!important}
