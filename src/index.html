@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:49}
+:root{--cssv:50}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1493,6 +1493,12 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
 /* while the app is still downloading: a loading note in place of a blank page, dark if the device is dark */
 #app:empty::before{content:"TC Desk\A Loading…";white-space:pre;display:flex;min-height:70vh;align-items:center;justify-content:center;text-align:center;font-weight:600;font-size:17px;line-height:1.8;color:var(--mut)}
 @media (prefers-color-scheme:dark){html:not(.themed) body{background:#111317}html:not(.themed) #app:empty::before{color:#98a2b3}}
+/* computers: while you write a reply, the reply box stays at the bottom of the window and the email scrolls behind it */
+@media (min-width:761px){
+ .fmbody .fmmsgs>.fmcomp,.mlmsgs .mlcompslot>.mlcomp{position:sticky;bottom:10px;z-index:4;max-height:62vh;overflow-y:auto;box-shadow:0 -6px 24px rgba(16,24,40,.22),0 2px 8px rgba(16,24,40,.12)}
+ .mlmsgs .mlcompslot:has(>.mlcomp){position:sticky;bottom:0;z-index:4}
+ .fmbody .fmmsg{overflow:visible}
+}
 /*DARK*/
 
 
