@@ -1375,6 +1375,35 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlreplybar{display:none}
  .mlwsel .mlnin{padding:10px 12px}
 }
+.mob{display:none!important}.mlrcd{display:none}
+@media (max-width:760px){
+ .mob{display:revert!important}.dsk{display:none!important}
+ .mlwsel .mlmsg.open .mlmh{align-items:center}
+ .mlwsel .mlmhn b{display:block;margin-right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mlwsel .mlrcs{display:block!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 0}
+ .mlwsel .mlmsg.rcxo .mlrcar{display:inline-block;transform:rotate(180deg)}
+ .mlrcar{font-style:normal}
+ .mlwsel .mlmsg:not(.rcxo) .mlrcd{display:none!important}
+ .mlwsel .mlmsg.rcxo .mlrcd{display:block!important;margin:8px 10px 2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--gray);font-size:13px}
+ .mlrcr{display:flex;gap:10px;padding:3px 0}.mlrcl{flex:0 0 40px;color:var(--mut)}.mlrcv{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.mlrcv>span{overflow-wrap:anywhere}
+ .mlwsel .mlmsg:not(.open) .mlmhn{display:block}
+ .mlwsel .mlmsg:not(.open) .mlmhs{display:block!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mlwsel .mlmsg:not(.open) .mlatts{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+ .mlwsel .mlmsg .mlchipw{max-width:100%}
+ .mlwsel .mlmsg:last-child .mlmact{display:none}
+ .mlwsel .mlattrow:not(:has(.mlchipw)):not(:has(.mlmact)){display:none}
+ .mlwsel .mlmsg:last-child .mlattrow:not(:has(.mlchipw)){display:none}
+ .mlwsel .mlfile{flex-wrap:nowrap;margin-top:8px;padding:7px 10px;gap:6px}
+ .mlwsel .mlfile.ok.fxo{flex-wrap:wrap}
+ .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important}
+ .mlwsel .mlfile>div:first-child{flex:1 1 0!important;min-width:0!important;flex-basis:0!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mlwsel .mlfile.ok:not(.fxo) .mlfx{display:none!important}
+ .mlwsel .mlfile:not(.ok){flex-wrap:wrap}
+ .mlwsel .mlfile:not(.ok)>div:first-child{flex-basis:100%!important}
+ .mlwsel .mlfile:not(.ok) .btn,.mlwsel .mlfile:not(.ok) label{white-space:nowrap}
+ .mlwsel .mlfile .btn{padding:6px 11px}
+ .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
+}
 /*DARK*/
 
 
