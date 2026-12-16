@@ -978,7 +978,7 @@ async function notify(items) {
       tokens: docs.map(x => x.token),
       data: { tx: it.rec.tx, fm: it.rec.id },
       webpush: { notification: { title: 'New email · ' + (it.addr || 'File email'), body: name + ': ' + it.rec.subject, icon: '/icon-192.png', tag: it.rec.id },
-        fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(it.rec.tx)}&tab=fmail` } }
+        fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(it.rec.tx)}&tab=fmail&fm=${encodeURIComponent(it.rec.id)}` } }
     });
     res.responses.forEach((r, i) => { const c = r.error && r.error.code; if (c && /registration-token-not-registered|invalid-registration-token|invalid-argument/.test(c)) docs[i].ref.delete().catch(() => {}); });
   }
@@ -1912,7 +1912,7 @@ const _fmMention = (async ev => {
     const res = await admin.messaging().sendEachForMulticast({
       tokens: to.map(x => x.token), data: { tx: after.tx, fm: after.id },
       webpush: { notification: { title: (n.by || 'Someone') + ' mentioned you' + (addr ? ' · ' + addr : ''), body: String(n.text || '').slice(0, 180), icon: '/icon-192.png', tag: 'men-' + n.id },
-        fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(after.tx)}&tab=fmail` } }
+        fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(after.tx)}&tab=fmail&fm=${encodeURIComponent(after.id)}` } }
     });
     res.responses.forEach((r, i) => { const c = r.error && r.error.code; if (c && /registration-token-not-registered|invalid-registration-token/.test(c)) to[i].ref.delete().catch(() => {}); });
   }
