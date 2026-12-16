@@ -23,7 +23,7 @@ jobs:
           printf '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8089}}}' > /tmp/fb.json
           cp /tmp/fb.json firebase.test.json
           set +e
-          npx --yes firebase-tools@latest emulators:exec --config firebase.test.json --only firestore --project demo-tcdesk "cd tests && node rules.test.mjs" > rules.log 2>&1
+          npx --yes firebase-tools@15.39.0 emulators:exec --config firebase.test.json --only firestore --project demo-tcdesk "cd tests && node rules.test.mjs" > rules.log 2>&1
           echo "EXIT $?" >> rules.log
           cat rules.log
       - name: Save the log

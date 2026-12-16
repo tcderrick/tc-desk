@@ -23,3 +23,21 @@ jobs:
           service_account: github-deploy@tc-desk.iam.gserviceaccount.com
       - name: Deploy to Firebase
         run: npx --yes firebase-tools@15.39.0 deploy --only hosting,firestore:rules,firestore:indexes --project tc-desk --non-interactive
+      # After publishing: make sure the live site is really serving this build and its main files load.
+      # If this fails the run is marked failed and GitHub emails the owner.
+      - name: Check the live site
+        run: |
+          V=$(grep -o "fb.js?v=[a-z0-9]*" public/index.html | head -1)
+          [ -n "$V" ] || { echo "No build stamp found in the built page"; exit 1; }
+          L=""
+          for i in 1 2 3 4 5 6 7 8; do
+            L=$(curl -fsS "https://app.derrick.club/index.html?t=$(date +%s)" | grep -o "fb.js?v=[a-z0-9]*" | head -1 || true)
+            [ "$L" = "$V" ] && break
+            sleep 10
+          done
+          [ "$L" = "$V" ] || { echo "The live site is not serving this build (live: $L, built: $V)"; exit 1; }
+          A=$(curl -fsS "https://app.derrick.club/app.js?v=${V#fb.js?v=}" | wc -c)
+          [ "$A" -gt 500000 ] || { echo "The app file looks wrong ($A bytes)"; exit 1; }
+          F=$(curl -fsS "https://app.derrick.club/$V" | wc -c)
+          [ "$F" -gt 20000 ] || { echo "The sign-in file looks wrong ($F bytes)"; exit 1; }
+          echo "Live site is serving build ${V#fb.js?v=} (app $A bytes, sign-in $F bytes)"
