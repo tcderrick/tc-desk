@@ -4546,7 +4546,7 @@ function fmWalk(p,o){if(!p)return o;const mt=(p.mimeType||'').toLowerCase();cons
  else if(mt==='text/html'&&p.body&&p.body.data&&!o.html)o.html=b64txt(p.body.data);
  else if(mt==='text/plain'&&p.body&&p.body.data&&!o.text)o.text=b64txt(p.body.data);
  (p.parts||[]).forEach(x=>fmWalk(x,o));return o}
-async function fmSync(force){if(!fmMine()||S._fmBusy||srvOn())return;const M=window.tcdMail;
+async function fmSync(force){if(force){try{window.tcdResync&&window.tcdResync()}catch(e){}}if(!fmMine()||S._fmBusy||srvOn())return;const M=window.tcdMail;
  if(!M.readReady()){if(!force){S.fmNeed=true;fmBanner();return}try{await M.connectRead()}catch(e){toast('Mailbox not connected: '+(e.message||e));return}}
  S._fmBusy=1;S.fmNeed=false;fmBanner('Checking for new mail…');let added=0;
  try{const st=S.settings.find(x=>x.id==='fmsync')||{id:'fmsync'};const since=st.at?st.at-2*3600e3:Date.now()-30*864e5;

@@ -78,13 +78,34 @@ const syncKey = p => 'tcdSync2:' + ((auth.currentUser && auth.currentUser.uid) |
 const LIVE = new Set(); let liveTimer = null, livePaused = false;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearTimeout(liveTimer); liveTimer = setTimeout(() => { livePaused = true; LIVE.forEach(l => l.stop()); }, 10 * 60e3); }
-  else { clearTimeout(liveTimer); if (livePaused) { livePaused = false; LIVE.forEach(l => l.start()); } }
+  else { clearTimeout(liveTimer); if (livePaused) { livePaused = false; LIVE.forEach(l => l.start()); } else resyncAll(); }
 });
+let resyncAt = 0;
+const resyncAll = force => { if (force !== true && Date.now() - resyncAt < 20e3) return; resyncAt = Date.now(); LIVE.forEach(l => { try { l.poke && l.poke(); } catch (e) {} }); };
+window.tcdResync = () => resyncAll(true);
+setInterval(() => { if (!document.hidden) resyncAll(); }, 3 * 60e3);
+window.addEventListener('focus', () => { resyncAll(); });
+window.addEventListener('online', () => { resyncAll(); });
 function liveCol(path, next, err) {
   const delta = SYNC_COLS.has(colName(path));
   let unsubs = [], map = new Map(), maxU = 0, gen = 0;
   const emit = fc => next({ docs: [...map.values()].map(d => ({ id: d.id, data: () => d.v })), metadata: { fromCache: fc && map.size === 0 } });
-  const fail = e => { console.error(path, e); err && err(e); };
+  // a listener that errors is gone for good unless it is started again: try again shortly
+  let retryT = null, retryN = 0;
+  const fail = e => { console.error(path, e); err && err(e); clearTimeout(retryT); retryT = setTimeout(() => { if (!livePaused && LIVE.has(L)) start(); }, Math.min(5 * 60e3, 15e3 * Math.pow(2, retryN++))); };
+  /* Safety net for the quick-sync lists: ask the server directly for anything written in the last while and merge
+     what this window does not have yet. Cheap when nothing was missed, and it catches a listener that went quiet. */
+  let pokeBusy = false;
+  const poke = async () => {
+    if (!delta || !maxU || pokeBusy || livePaused) return; pokeBusy = true;
+    try {
+      const s = await getDocs(query(collection(fs, path), where('_u', '>', Timestamp.fromMillis(Math.max(0, maxU - 30 * 60e3)))));
+      if (s.metadata && s.metadata.fromCache) return;
+      let ch = false;
+      s.docs.forEach(d => { const u = tsMs(d.get('_u')); const cur = map.get(d.id); if (cur && cur.u >= u) return; map.set(d.id, { id: d.id, v: dec(d.data()), u }); ch = true; if (u > maxU) maxU = u; });
+      if (ch) { console.warn('quick sync caught up', path); emit(false); keep(maxU, false); }
+    } catch (e) { console.warn('quick sync check', path, e && e.message); } finally { pokeBusy = false; }
+  };
   const meta = () => { try { return JSON.parse(localStorage.getItem(syncKey(path)) || 'null'); } catch (e) { return null; } };
   // ids deleted since the last full read: the device copy still has them, so they're skipped until the next full read
   const deadK = () => syncKey(path) + ':dead';
@@ -119,7 +140,7 @@ function liveCol(path, next, err) {
       let ch = false; s.docChanges().forEach(c => { const t = c.doc.data() || {}; if (t.p !== path) return; const cur = map.get(t.id); if (cur && cur.u > tsMs(t._u)) return; addDead(t.id); if (map.delete(t.id)) ch = true; }); if (ch) emit(false);
     }, e => console.warn('tomb', e)));
   };
-  const L = { start: () => { start(); }, stop: () => { gen++; unsubs.forEach(u => u()); unsubs = []; } };
+  const L = { start: () => { retryN = 0; start(); }, stop: () => { gen++; clearTimeout(retryT); unsubs.forEach(u => u()); unsubs = []; }, poke };
   LIVE.add(L); if (!livePaused) start();
   return () => { L.stop(); LIVE.delete(L); };
 }
