@@ -5265,6 +5265,16 @@ function fmDoneHeal(){try{if(!db||!S.fmail||typeof fmThreadOf!=='function')retur
   let mark=null;TL.forEach(x=>{const d=x.done;if(d&&!d.auto&&d.at&&(!mark||d.at>mark.at))mark=d});if(!mark)return;
   TL.forEach(x=>{if(x.del||x.done||!(+x.date)||+x.date>mark.at)return;if(n>=25)return;x.done={by:mark.by||'',at:mark.at,late:1};n++;db.collection('fmail').doc(x.id).set(x).catch(()=>{})})});
  if(n){try{if(S.view==='detail'&&S.tab==='fmail')renderTab();refreshFmTab()}catch(e){}}return n}catch(e){console.warn('done heal',e);return 0}}
+/* "Not me" on a filed email: take the conversation out of my own inbox right away, here and in Gmail (the server does
+   the same from its side; doing it here too means the Email tab does not keep showing it until the next refresh). */
+function mailNotMeInbox(TL){if(typeof MV!=='function'||!window.tcdMail)return;const M=MV();if(!M)return;const me=mailMe();if(!me)return;
+ const mids=new Set(TL.map(x=>String(x.msgid||'').trim()).filter(Boolean));const mine=new Set(TL.filter(x=>String(x.login||'').toLowerCase()===me&&x.thread).map(x=>x.thread));
+ const old=typeof myOldLabel==='function'?myOldLabel():null;const done=new Set();
+ Object.values(M.th||{}).forEach(th=>{if(!(mine.has(th.id)||th.msgs.some(m=>mids.has(String(m.msgid||'').trim()))))return;done.add(th.id);if(!th.labels.includes('INBOX')&&!th.inbox)return;
+  const add=old&&!th.labels.includes(old.id)?[old.id]:[];th.labels=th.labels.filter(x=>x!=='INBOX').concat(add);th.msgs.forEach(m=>{m.labels=m.labels.filter(x=>x!=='INBOX').concat(add.filter(x=>!m.labels.includes(x)))});th.inbox=false;
+  mailAct(th.id,'mod',{add,rm:['INBOX']});if(M.view==='inbox'||M.view==='needs'){M.list=(M.list||[]).filter(x=>x!==th.id);if(M.sel===th.id)M.sel=''}});
+ mine.forEach(id=>{if(!done.has(id))mailAct(id,'mod',{add:old?[old.id]:[],rm:['INBOX']})});
+ try{setTimeout(()=>mailCounts(true),3000)}catch(e){}}
 function mailQaSync(){try{document.querySelectorAll('.mlqa').forEach(box=>{const one=box.querySelector('[data-qa]');if(!one)return;const ids=one.dataset.qa==='mc'?['#mcTo','#mcCc','#mcBcc']:['#frTo','#frCc'];const have=new Set();const names=[];const nmTok=x=>String(x||'').replace(/<[^>]*>/g,' ').toLowerCase().replace(/[^a-z\s]/g,' ').split(/\s+/).filter(w=>w.length>1);ids.forEach(i=>{const f=document.querySelector(i);if(f)splitAddrs(f.value||'').forEach(a=>{const e=addrOf(a).toLowerCase();if(e)have.add(e);const tk=nmTok(a);if(tk.length>=2)names.push(new Set(tk))})});
  let left=0;box.querySelectorAll('.qai').forEach(q=>{const b=q.querySelector('[data-qa]');const L=splitAddrs(b?b.dataset.v:'').map(a=>addrOf(a).toLowerCase()).filter(Boolean);let all=L.length>0&&L.every(e=>have.has(e));if(!all&&L.length===1&&b){const tk=nmTok(b.dataset.v);if(tk.length>=2&&names.some(S2=>tk.every(w=>S2.has(w))))all=true}const d=all?'none':'';if(q.style.display!==d)q.style.display=d;if(!all)left++});const d=left?'':'none';if(box.style.display!==d)box.style.display=d})}catch(e){}}
 (function(){let q=0;const kick=()=>{if(!q)q=setTimeout(()=>{q=0;mailQaSync()},80)};['input','change','click','keyup'].forEach(ev=>document.addEventListener(ev,kick,true));const go=()=>new MutationObserver(kick).observe(document.body,{childList:true,subtree:true});if(document.body)go();else document.addEventListener('DOMContentLoaded',go)})();
@@ -6042,7 +6052,7 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
  if(off){TL.forEach(x=>{if(x.notme&&x.notme[me]){const o=Object.assign({},x.notme);delete o[me];x.notme=o;if(db)db.collection('fmail').doc(x.id).set(x).catch(dbErr)}});toast('Back on your list')}
  else{const last=TL[TL.length-1];last.notme=Object.assign({},last.notme||{},{[me]:Date.now()});if(db)db.collection('fmail').doc(last.id).set(last).catch(dbErr);try{fmLog(TL[0],'said this one is not theirs')}catch(er){}
   if(tx&&S.fmF!=='all'){const L=fmThreads(tx).filter(fmTFilt[fmTFilt[S.fmF]?S.fmF:'open'][1]).filter(t=>t.k!==fmTk(rec));S.fmSel=L.length?L[0].root.id:''}
-  toast('Off your list and out of your Gmail inbox. The rest of the team still has it.')}
+  try{mailNotMeInbox(TL)}catch(er){console.warn('not me inbox',er)}toast('Off your list and out of your Gmail inbox. The rest of the team still has it.')}
  S._fmSig='';try{if(S.view==='detail'&&S.tab==='fmail')renderTab();refreshFmTab()}catch(er){}});
 function fmShowBody(){try{fmTopFit()}catch(e){}document.querySelectorAll('.fmview[data-id]').forEach(v=>{if(!v.querySelector('iframe')&&!v._ld){v._ld=1;fmShowOne(v)}})}
 async function fmShowOne(v){if(!v)return;const id=v.dataset.id;S._fmH=S._fmH||{};const h0=S._fmH[id]||Math.round(Math.max(420,window.innerHeight*0.7));if(!v.querySelector('iframe'))v.style.minHeight=h0+'px';S._fmBody=S._fmBody||{};let b=S._fmBody[id];
