@@ -1999,7 +1999,7 @@ const MIC={rep:'<svg class="ric" viewBox="0 0 24 24" width="17" height="17" fill
  mail:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="16" height="13" rx="2.5"/><path d="M3.5 8.5l7.5 5.5 7.5-5.5"/><circle cx="19.5" cy="5.5" r="2.6" fill="currentColor" stroke="none"/></svg>',
  snz:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="8"/><path d="M12 8v4.8l3 1.8M5 3.5L2.8 5.6M19 3.5l2.2 2.1"/></svg>',
  chat:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5z"/></svg>'};
-const CSSV=55;
+const CSSV=56;
 function cssHeal(){try{if(location.protocol==='file:'||window._cssHealing)return;const have=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cssv'),10)||0;if(have>=CSSV)return;window._cssHealing=1;
  fetch('/index.html?c='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/<style[^>]*>([\s\S]*?)<\/style>/i.exec(t||'');const v=m?(+((/--cssv:\s*(\d+)/.exec(m[1])||[])[1])||0):0;window._cssHealing=0;if(!m||v<CSSV)return;const st=document.querySelector('head style');if(!st)return;st.textContent=m[1];try{_tsInit=false;_tsBase.length=0;_tsBase._on=false;textSizeApply(tsGet())}catch(e){}}).catch(()=>{window._cssHealing=0})}catch(e){}}
 setTimeout(cssHeal,1500);setInterval(cssHeal,90e3);
