@@ -1113,7 +1113,7 @@ async function chatDriveDaily(cfg) {
     const folder = await chatFolder(tok); const dom = box.split('@')[1] || '';
     // 1) clear copies brought back for previews more than a day ago
     const old = await db.collection('drvget').where('at', '<', Date.now() - 864e5).get();
-    for (const d of old.docs) { const r = dec(d.data()); for (let c = 0; c < (r.n || 0); c++) await db.doc(`chatatt/${r.msg}_${r.i}_${c}`).delete().catch(() => {}); await d.ref.delete().catch(() => {}); }
+    for (const d of old.docs) { const r = dec(d.data()); const pre = r.kind === 'fm' ? `fmatt/${r.msg}_${r.k != null ? r.k : r.i}_` : `chatatt/${r.msg}_${r.i}_`; for (let c = 0; c < (r.n || 0); c++) await db.doc(pre + c).delete().catch(() => {}); await d.ref.delete().catch(() => {}); }
     // 2) move files older than a week
     const cut = Date.now() - CHAT_DRIVE_DAYS * 864e5;
     const sn = await db.collection('chat').where('at', '>', st.from || 0).where('at', '<', cut).get();
@@ -1144,13 +1144,65 @@ async function chatDriveDaily(cfg) {
         (x.atts || []).forEach((a, i) => { if (done[i] && a) { a.drive = done[i]; delete a.driveErr; } }); tr.set(doc.ref, enc(x)); });
       for (const [i, d] of Object.entries(done)) { moved++; for (let c = 0; c < m.atts[i].n; c++) await db.doc(`chatatt/${m.id}_${i}_${c}`).delete().catch(() => {}); }
     }
-    const patch = { run: 0, lastAt: Date.now(), lastMoved: moved, lastFailed: failed, lastErr: '', force: false, from: firstLeft ? firstLeft - 1 : cut };
+    // 3) attachments on filed emails older than three weeks: same folder per deal. Pictures inside the email body stay.
+    let fmMoved = 0, fmFailed = 0, fmFrom = st.fmFrom || 0, fmDone = true;
+    try {
+      const fs = await db.collection('fmail').where('date', '>', fmFrom).where('date', '<', cut).orderBy('date').limit(300).get();
+      for (const doc of fs.docs) {
+        const x = dec(doc.data()); const when = +x.date || 0;
+        if (Date.now() - t0 > 170e3) { fmDone = false; break; }
+        const todo = []; (x.atts || []).forEach((at, i) => { if (!at || at.del || at.big || at.drive || !(at.n > 0) || at.inl || at.cid) return; if (/^image\//.test(at.type || '') && (at.size || 0) < 60000) return; todo.push(i); });
+        if (x.del || !x.tx || !todo.length) { fmFrom = when; continue; }
+        if (!(x.tx in txCache)) { const tx = await txFor(x.tx); txCache[x.tx] = ((tx && tx.f) || {}).address || ''; }
+        const done = {}; let bad = false;
+        for (const i of todo) { const at = x.atts[i]; const k = at.ix != null ? at.ix : i;
+          try {
+            let data = ''; for (let c = 0; c < at.n; c++) { const p = await db.doc(`fmatt/${doc.id}_${k}_${c}`).get(); if (!p.exists) { data = ''; break; } data += dec(p.data()).d || ''; }
+            if (!data) continue; // nothing stored to move
+            let df = folder; try { df = await dealFolder(x.tx, txCache[x.tx]); } catch (e) { console.warn('mail drive folder', e.message); }
+            const name = (df === folder && txCache[x.tx] ? txCache[x.tx] + ' · ' : '') + (at.name || 'attachment'); const bnd = 'tcf' + Date.now() + i;
+            const body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [df], description: 'Attachment from an email filed in TC Desk' })}\r\n--${bnd}\r\nContent-Type: ${at.type || 'application/octet-stream'}\r\n\r\n`), Buffer.from(data, 'base64'), Buffer.from(`\r\n--${bnd}--`)]);
+            const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,size', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
+            // only count it when Drive holds every byte
+            if (up && up.id && (!up.size || Math.abs(+up.size - Buffer.from(data, 'base64').length) < 2)) {
+              if (dom) { try { await drive(tok, `files/${up.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'domain', domain: dom, role: 'reader' }) }); } catch (e) { console.warn('mail drive share', e.message); } }
+              done[i] = { id: up.id, link: up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`, at: Date.now() };
+            } else bad = true;
+          } catch (e) { bad = true; fmFailed++; console.warn('mail drive', doc.id, e.message); }
+        }
+        if (Object.keys(done).length) {
+          await db.runTransaction(async tr => { const s0 = await tr.get(doc.ref); if (!s0.exists) return; const y = dec(s0.data()); (y.atts || []).forEach((a2, i) => { if (done[i] && a2) a2.drive = done[i]; }); tr.set(doc.ref, enc(y)); });
+          for (const i of Object.keys(done)) { fmMoved++; const at = x.atts[i]; const k = at.ix != null ? at.ix : i; for (let c = 0; c < at.n; c++) await db.doc(`fmatt/${doc.id}_${k}_${c}`).delete().catch(() => {}); }
+        }
+        if (bad) { try { await ref.set({ fmSkipped: admin.firestore.FieldValue.arrayUnion(doc.id) }, { merge: true }); } catch (e) {} } // it stays in TC Desk; the rest carry on
+        fmFrom = when;
+      }
+      if (fs.size >= 300) fmDone = false;
+    } catch (e) { fmDone = false; console.warn('mail drive step', e.message); await ref.set({ fmErr: String(e.message || e).slice(0, 200) }, { merge: true }); }
+    if (!fmDone) finished = finished && false;
+    const patch = { run: 0, lastAt: Date.now(), lastMoved: moved, lastFailed: failed, lastErr: '', force: false, from: firstLeft ? firstLeft - 1 : cut, fmFrom, fmMoved, fmFailed, fmAt: Date.now() };
     if (finished) patch.lastDay = now.day;
     await ref.set(patch, { merge: true });
   } catch (e) { await ref.set({ run: 0, lastErr: e.message || String(e), lastDay: now.day, force: false }, { merge: true }); }
 }
 exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', timeoutSeconds: 120 }, async ev => {
   const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
+  if (r.kind === 'fm') {
+    try {
+      const ms = await db.doc('fmail/' + r.msg).get(); if (!ms.exists) throw new Error('That email is gone');
+      const m = dec(ms.data()); const at = (m.atts || [])[r.i]; if (!at || !at.drive) throw new Error('That file is not in Google Drive');
+      const k = at.ix != null ? at.ix : r.i;
+      if ((await db.doc(`fmatt/${r.msg}_${k}_0`).get()).exists) { await ref.set({ done: true, n: at.n, k, at: Date.now() }, { merge: true }); return; }
+      const cfg = await setting('sending'); const tok = await mailToken(mailboxOf(cfg), [DRIVE_SCOPE]);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${at.drive.id}?alt=media`, { headers: { Authorization: 'Bearer ' + tok } });
+      if (!res.ok) throw new Error(res.status === 404 ? 'The file was deleted from Google Drive' : 'Google Drive said ' + res.status);
+      const d = Buffer.from(await res.arrayBuffer()).toString('base64'); const n = Math.max(1, Math.ceil(d.length / 700000));
+      for (let c = 0; c < n; c++) await db.doc(`fmatt/${r.msg}_${k}_${c}`).set({ d: d.slice(c * 700000, (c + 1) * 700000) });
+      if (n !== at.n) await db.runTransaction(async tr => { const s0 = await tr.get(ms.ref); const x = dec(s0.data()); if (x.atts && x.atts[r.i]) x.atts[r.i].n = n; tr.set(ms.ref, enc(x)); });
+      await ref.set({ done: true, n, k, at: Date.now() }, { merge: true });
+    } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200), at: Date.now() }, { merge: true }); }
+    return;
+  }
   try {
     const ms = await db.doc('chat/' + r.msg).get(); if (!ms.exists) throw new Error('That message is gone');
     const m = dec(ms.data()); const at = (m.atts || [])[r.i]; if (!at || !at.drive) throw new Error('That file is not in Google Drive');

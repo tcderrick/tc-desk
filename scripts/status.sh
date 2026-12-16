@@ -24,5 +24,5 @@ def v(k):
 def t(k):
     try: return datetime.datetime.utcfromtimestamp(int(float(v(k)))/1000).strftime('%Y-%m-%d %H:%M UTC')
     except Exception: return 'never'
-print('last run:',t('lastAt'),'| moved:',v('lastMoved'),'| failed:',v('lastFailed'),'| last day done:',v('lastDay'),'| error:',(v('lastErr') or 'none')[:200],'| folder set:',bool(v('folderId')),'| moves files sent before:',t('from'))
+print('last run:',t('lastAt'),'| moved:',v('lastMoved'),'| failed:',v('lastFailed'),'| last day done:',v('lastDay'),'| error:',(v('lastErr') or 'none')[:200],'| folder set:',bool(v('folderId')),'| moves files sent before:',t('from'),'|| email attachments: moved',v('fmMoved') or 0,'failed',v('fmFailed') or 0,'through',t('fmFrom'),'error',(v('fmErr') or 'none')[:120])
 " || true
