@@ -5221,7 +5221,9 @@ function rcpEnhance(ta){if(!ta||ta._rcp||typeof splitAddrs!=='function')return;t
  Object.defineProperty(ta,'value',{configurable:true,get(){return D.get.call(this)},set(v){D.set.call(this,v);draw()}});ta.focus=()=>inp.focus();
  box.addEventListener('mousedown',e=>{const x=e.target.closest('.rcpx');if(x){e.preventDefault();const L=list();L.splice(+x.dataset.i,1);put(L);inp.focus();return}const c=e.target.closest('.rcpc');if(c&&e.detail===2){e.preventDefault();const L=list();const a=L.splice(+c.dataset.i,1)[0];put(L);inp.value=a;inp.focus();return}if(e.target===box||e.target===chipsEl){e.preventDefault();inp.focus()}});
  inp.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===','||e.key===';'||(e.key==='Tab'&&inp.value.trim()))&&inp.value.trim()){e.preventDefault();e.stopPropagation();commit()}else if(e.key==='Backspace'&&!inp.value){const L=list();if(L.length){L.pop();put(L)}}});
- inp.addEventListener('blur',()=>setTimeout(commit,0));inp.addEventListener('paste',()=>setTimeout(()=>{if(/[,;\n]|@.*\s/.test(inp.value))commit()},0));
+ inp.addEventListener('input',()=>{try{abShowChip(inp,box,list(),a=>{inp.value=a;commit();inp.focus()})}catch(e){}});
+ inp.addEventListener('focus',()=>{try{abLoadSent()}catch(e){}});
+ inp.addEventListener('blur',()=>{setTimeout(commit,0);setTimeout(()=>{try{const d=document.querySelector('.abdrop');if(d&&d._f===inp)abClose()}catch(e){}},160)});inp.addEventListener('paste',()=>setTimeout(()=>{if(/[,;\n]|@.*\s/.test(inp.value))commit()},0));
  draw()}
 (function(){if(typeof MutationObserver==='undefined')return;let q=0;const run=()=>{q=0;try{document.querySelectorAll('#mcTo,#mcCc,#mcBcc,#frTo,#frCc').forEach(t=>{if(!t._rcp&&t.tagName==='TEXTAREA')rcpEnhance(t)})}catch(e){}};const go=()=>{new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run)}).observe(document.body,{childList:true,subtree:true})};if(document.body)go();else document.addEventListener('DOMContentLoaded',go)})();
 /* quick add chips hide while every address on them is already in To, Cc or Bcc, and come back when the person is removed */
@@ -5352,17 +5354,22 @@ async function abLoadSent(){if(AB.sent||AB.busy||!window.tcdMail||!window.tcdMai
   AB.sent=m;try{localStorage.setItem('tcd_absent',JSON.stringify({at:Date.now(),m}))}catch(e){}}catch(e){}finally{AB.busy=0}}
 function abList(){const map=new Map();const me=mailMe();const put=(n,e,w,src)=>{e=String(e||'').trim().toLowerCase();if(!e||!e.includes('@')||e===me)return;const o=map.get(e)||{e,n:'',w:0,src:''};if(n&&!o.n)o.n=String(n).trim();o.w+=w;if(src&&!o.src)o.src=src;map.set(e,o)};
  Object.entries(AB.sent||{}).forEach(([e,o])=>put(o.n,e,10+o.c*6+(o.t>Date.now()-30*864e5?15:0),'you email them'));
- (S.contacts||[]).forEach(c=>String(c.email||'').split(/[,;]/).forEach(e=>put(c.name,e,4,c.company||c.role||'contact')));
+ (S.contacts||[]).forEach(c=>String(c.email||'').split(/[,;]/).forEach(e=>put(c.name,e,4,c.company||c.role||'contact')));  (S.members||[]).forEach(m=>{if(m&&m.email)put(m.name,m.email,9,'your team')});
  (S.tx||[]).filter(t=>typeof isOpen!=='function'||isOpen(t)).forEach(t=>{try{emPeople(t).forEach(x=>put(x.n,x.em,3,x.r||''))}catch(e){}});
  Object.values((MV().th)||{}).forEach(th=>th.msgs.forEach(m=>[m.from,m.to,m.cc].forEach(h=>splitAddrs(h).forEach(a=>put(String(a).replace(/<[^>]*>/,'').replace(/"/g,'').trim().includes('@')?'':String(a).replace(/<[^>]*>/,'').replace(/"/g,'').trim(),addrOf(a),1,'')))));
  return [...map.values()]}
 function abMatch(q,have){q=q.trim().toLowerCase();if(!q)return [];const hv=new Set(have.map(a=>addrOf(a).toLowerCase()));return abList().filter(o=>!hv.has(o.e)).map(o=>{const n=o.n.toLowerCase();let sc=0;if(o.e.startsWith(q))sc=3;else if(n.startsWith(q)||n.split(/\s+/).some(w=>w.startsWith(q)))sc=3;else if(o.e.includes(q)||n.includes(q))sc=1;return sc?{o,sc:sc*100+o.w}:null}).filter(Boolean).sort((a,b)=>b.sc-a.sc).slice(0,8).map(x=>x.o)}
 function abClose(){document.querySelectorAll('.abdrop').forEach(x=>x.remove())}
-function abShow(f){abLoadSent();const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const q=v.slice(k+1);const L=abMatch(q,splitAddrs(v.slice(0,k+1)));abClose();if(!L.length)return;
+setInterval(()=>{try{const d=document.querySelector('.abdrop');if(d&&(!d._f||!d._f.isConnected||document.activeElement!==d._f))abClose()}catch(e){}},1200);
+function abShow(f){if(f&&f.classList&&f.classList.contains('rcphid')){abClose();return}abLoadSent();const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const q=v.slice(k+1);const L=abMatch(q,splitAddrs(v.slice(0,k+1)));abClose();if(!L.length)return;
  const r=f.getBoundingClientRect();const d=document.createElement('div');d.className='abdrop';d._f=f;d._i=0;d.innerHTML=L.map((o,i)=>`<button type="button" class="abi ${i?'':'on'}" data-e="${esc(o.e)}" data-n="${esc(o.n)}"><b>${esc(o.n||o.e)}</b>${o.n?`<span>${esc(o.e)}</span>`:''}${o.src?`<em>${esc(o.src)}</em>`:''}</button>`).join('');
  document.body.appendChild(d);d.style.left=Math.max(8,r.left)+'px';d.style.width=Math.min(520,Math.max(300,r.width))+'px';const below=innerHeight-r.bottom;d.style.top=(below>d.offsetHeight+10?r.bottom+2:Math.max(8,r.top-d.offsetHeight-2))+'px';
  d.onmousedown=e=>{e.preventDefault();const b=e.target.closest('.abi');if(b)abPick(f,b)}}
-function abPick(f,b){const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const pre=splitAddrs(v.slice(0,k+1));const n=b.dataset.n;const a=n?(/[,;:<>@()\[\]".\\]/.test(n)?'"'+n.replace(/"/g,'')+'"':n)+' <'+b.dataset.e+'>':b.dataset.e;
+function abShowChip(inp,box,have,pick){try{abLoadSent()}catch(e){}const L=abMatch(inp.value,have);abClose();if(!L.length)return;inp._rcpPick=pick;
+ const r=box.getBoundingClientRect();const d=document.createElement('div');d.className='abdrop';d._f=inp;d._i=0;d.innerHTML=L.map((o,i)=>`<button type="button" class="abi ${i?'':'on'}" data-e="${esc(o.e)}" data-n="${esc(o.n)}"><b>${esc(o.n||o.e)}</b>${o.n?`<span>${esc(o.e)}</span>`:''}${o.src?`<em>${esc(o.src)}</em>`:''}</button>`).join('');
+ document.body.appendChild(d);d.style.left=Math.max(8,Math.min(r.left,innerWidth-308))+'px';d.style.width=Math.min(520,Math.max(300,r.width),innerWidth-16)+'px';const below=innerHeight-r.bottom;d.style.top=(below>d.offsetHeight+10?r.bottom+2:Math.max(8,r.top-d.offsetHeight-2))+'px';
+ d.onmousedown=e=>{e.preventDefault();const b=e.target.closest('.abi');if(b)abPick(inp,b)}}
+function abPick(f,b){if(f&&f._rcpPick){const n=b.dataset.n;const a=n?(/[,;:<>@()\[\]".\\]/.test(n)?'"'+n.replace(/"/g,'')+'"':n)+' <'+b.dataset.e+'>':b.dataset.e;abClose();f._rcpPick(a);return}const v=f.value;const k=Math.max(v.lastIndexOf(','),v.lastIndexOf(';'));const pre=splitAddrs(v.slice(0,k+1));const n=b.dataset.n;const a=n?(/[,;:<>@()\[\]".\\]/.test(n)?'"'+n.replace(/"/g,'')+'"':n)+' <'+b.dataset.e+'>':b.dataset.e;
  f.value=pre.concat([a]).join(', ')+', ';abClose();agrow(f);f.dispatchEvent(new Event('input',{bubbles:true}));f.focus()}
 const AB_SEL='#mcTo,#mcCc,#mcBcc,#frTo,#frCc,#frBcc';
 document.addEventListener('input',e=>{const f=e.target;if(!f||!f.matches||!f.matches(AB_SEL))return;abShow(f)});
