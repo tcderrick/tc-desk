@@ -376,6 +376,12 @@ async function srvMailCall(body) {
   if (!r.ok) { const e = new Error(j.error || ('Server ' + r.status)); e.status = r.status; e.srv = true; throw e; }
   return j;
 }
+// A person's own Google connection (Settings): 'status', 'start' (returns Google's consent page) or 'off'.
+window.tcdGoogle = async act => {
+  const u = auth.currentUser; if (!u || u.isAnonymous) throw new Error('Sign in first');
+  const r = await fetch('/api/mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await u.getIdToken() }, body: JSON.stringify({ g: act }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('Server ' + r.status)); return j;
+};
 // Reads that happen together (a page of emails, label counts) go to the server in one request of up to 25.
 let _bq = [], _bt = null;
 function srvBatchGet(path) {

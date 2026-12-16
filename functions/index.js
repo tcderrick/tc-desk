@@ -97,9 +97,99 @@ async function saToken() {
   const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', { headers: { 'Metadata-Flavor': 'Google' } });
   if (!r.ok) throw new Error('metadata token ' + r.status); return (await r.json()).access_token;
 }
+
+/* ---------- each person's own Google connection ----------
+   Someone outside the team's Google Workspace (a gmail.com address, another company) connects their own Google
+   account on Google's consent screen. Google hands the server a long-lived key for that one account; it is kept in
+   srv/ (the app cannot read it) and can be withdrawn from Settings or from the person's Google account.
+   A connected person's mailbox is used through their own key. Everyone else keeps going through the team's
+   Workspace access exactly as before. Off until srv/gclient = { id, secret } holds the Google sign-in client. */
+const G_OWN = ['openid', 'email', 'https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/gmail.settings.basic', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
+const G_HOSTS = ['app.derrick.club', PROJECT + '.web.app'];
+const gKey = email => 'gtok_' + String(email || '').toLowerCase().replace(/[^\w.@+-]/g, '_');
+let _gcl = { at: 0, v: null }; const _gtC = {};
+async function gClient() {
+  if (Date.now() - _gcl.at < 5 * 60e3) return _gcl.v;
+  let v = null; try { const d = (await db.doc('srv/gclient').get()).data(); if (d && d.id && d.secret) v = { id: String(d.id).trim(), secret: String(d.secret).trim() }; } catch (e) {}
+  _gcl = { at: Date.now(), v }; return v;
+}
+// what was granted covers what is asked for (gmail.modify includes reading and sending)
+function gCovers(granted, want) {
+  const G = new Set(String(granted || '').split(/\s+/).filter(Boolean)); const MOD = 'https://www.googleapis.com/auth/gmail.modify';
+  return (want || []).every(x => G.has(x) || (/\/auth\/gmail\.(send|readonly|labels|compose|insert)$/.test(x) && G.has(MOD)));
+}
+const gB64 = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function gState(secret, o) { const body = gB64(JSON.stringify(o)); return body + '.' + gB64(require('crypto').createHmac('sha256', secret).update(body).digest()); }
+function gStateOk(secret, st, maxAgeMs) {
+  const [body, sig] = String(st || '').split('.'); if (!body || !sig) return null;
+  const good = gB64(require('crypto').createHmac('sha256', secret).update(body).digest());
+  const a = Buffer.from(sig), b = Buffer.from(good); if (a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return null;
+  let o; try { o = JSON.parse(Buffer.from(body.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString()); } catch (e) { return null; }
+  if (!o || !o.e || !o.t || Date.now() - o.t > (maxAgeMs || 15 * 60e3) || Date.now() < o.t - 60e3) return null; return o;
+}
+// an access token from the person's own connection, or null when they have none (or it does not cover the ask)
+async function ownTok(sub, want) {
+  sub = String(sub || '').toLowerCase(); if (!sub) return null;
+  let c = _gtC[sub];
+  if (!c || Date.now() - c.at > 5 * 60e3) { let d = null; try { d = (await db.doc('srv/' + gKey(sub)).get()).data() || null; } catch (e) {} c = _gtC[sub] = { at: Date.now(), d }; }
+  const d = c.d; if (!d || !d.rt || d.bad || !gCovers(d.scope, want)) return null;
+  if (c.tok && c.exp > Date.now() + 120e3) return c.tok;
+  const cl = await gClient(); if (!cl) return null;
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: d.rt, client_id: cl.id, client_secret: cl.secret }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    // withdrawn at Google or expired: remember that, so Settings can say "connect again"
+    if (j.error === 'invalid_grant') { try { await db.doc('srv/' + gKey(sub)).set({ bad: true, badAt: Date.now() }, { merge: true }); } catch (e) {} delete _gtC[sub]; }
+    console.warn('own google token', sub.split('@')[1] || '', j.error || r.status); return null;
+  }
+  c.tok = j.access_token; c.exp = Date.now() + Math.max(60, (+j.expires_in || 3600) - 100) * 1000; return c.tok;
+}
+async function gApi(login, act, req, res) {
+  const cl = await gClient(); const ref = db.doc('srv/' + gKey(login));
+  if (act === 'status') { const d = (await ref.get()).data(); res.json({ ready: !!cl, connected: !!(d && d.rt && !d.bad), expired: !!(d && d.bad), at: (d && d.at) || 0, scope: (d && d.scope) || '' }); return; }
+  if (act === 'off') {
+    const d = (await ref.get()).data();
+    if (d && d.rt) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: d.rt }) }); } catch (e) {} }
+    await ref.delete().catch(() => {}); delete _gtC[login]; res.json({ ok: true }); return;
+  }
+  if (act === 'start') {
+    if (!cl) { res.status(412).json({ error: 'Google connections are not set up on the server yet' }); return; }
+    const h = String(req.get('x-forwarded-host') || req.get('host') || '').toLowerCase(); const host = G_HOSTS.includes(h) ? h : G_HOSTS[0];
+    const redirect = 'https://' + host + '/api/gcb';
+    const state = gState(cl.secret, { e: login, t: Date.now(), r: redirect, n: require('crypto').randomBytes(8).toString('hex') });
+    const q = new URLSearchParams({ client_id: cl.id, redirect_uri: redirect, response_type: 'code', scope: G_OWN.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', login_hint: login, state });
+    res.json({ url: 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString() }); return;
+  }
+  res.status(400).json({ error: 'Unknown request' });
+}
+const gPage = (title, msg) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TC Desk</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:460px;margin:15vh auto;padding:0 20px;color:#1d2433"><h2 style="margin:0 0 8px">${title}</h2><p>${msg}</p><p><a href="/#v=settings">Back to TC Desk</a></p></body>`;
+// Google sends the person back here after the consent screen
+async function gCallback(req, res) {
+  res.set('Cache-Control', 'no-store'); const esc2 = v => String(v || '').replace(/[&<>"']/g, '');
+  try {
+    const cl = await gClient(); if (!cl) { res.status(412).send(gPage('Not set up yet', 'Google connections are not set up on the server yet.')); return; }
+    if (req.query.error) { res.status(200).send(gPage('Not connected', 'Google did not finish the connection (' + esc2(req.query.error) + '). Nothing was changed.')); return; }
+    const st = gStateOk(cl.secret, req.query.state); if (!st || !req.query.code) { res.status(400).send(gPage('That link has expired', 'Start the connection again from Settings in TC Desk.')); return; }
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: String(req.query.code), client_id: cl.id, client_secret: cl.secret, redirect_uri: st.r }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.warn('google connect', j.error || r.status); res.status(400).send(gPage('Not connected', 'Google did not accept the connection. Start again from Settings in TC Desk.')); return; }
+    let who = {}; try { who = JSON.parse(Buffer.from(String(j.id_token || '').split('.')[1] || '', 'base64').toString()); } catch (e) {}
+    const email = String(who.email || '').toLowerCase();
+    if (!email || who.email_verified === false || email !== String(st.e).toLowerCase()) {
+      if (j.refresh_token || j.access_token) { try { await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: j.refresh_token || j.access_token }) }); } catch (e) {} }
+      res.status(400).send(gPage('Wrong Google account', 'Pick the Google account that matches your TC Desk sign-in, then try again from Settings.')); return;
+    }
+    if (!j.refresh_token) { res.status(400).send(gPage('Not connected', 'Google did not return a lasting connection. Start again from Settings in TC Desk.')); return; }
+    await db.doc('srv/' + gKey(email)).set({ email, rt: j.refresh_token, scope: String(j.scope || ''), at: Date.now() });
+    delete _gtC[email];
+    res.status(200).send(gPage('Google connected', 'TC Desk can now work with ' + esc2(email) + '. You can disconnect any time in Settings.'));
+  } catch (e) { console.warn('google callback', e.message); res.status(500).send(gPage('Something went wrong', 'Please try again from Settings in TC Desk.')); }
+}
+exports._gTest = { gState, gStateOk, gCovers, gKey };
 const tokCache = {};
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 async function mailToken(sub, scopes) {
+  { const own = await ownTok(sub, scopes || SCOPES); if (own) return own; }
   const sc = (scopes || SCOPES).join(' '); const ck = sub + '|' + sc;
   const c = tokCache[ck]; if (c && c.exp > Date.now() + 120e3) return c.t;
   const now = Math.floor(Date.now() / 1000);
@@ -1305,10 +1395,13 @@ async function snoozeSweep() {
 const MAIL_OK = /^(labels(\/[\w-]+)?|threads\?[^#\s]*|threads\/[\w]+(\?[^#\s]*)?|messages\?[^#\s]*|messages\/[\w]+(\?[^#\s]*)?|messages\/[\w]+\/attachments\/[\w-]+)$/;
 exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
   try {
+    if (req.method === 'GET' && /\/api\/gcb\/?$/.test(String(req.path || req.url || '').split('?')[0])) { await gCallback(req, res); return; }
     if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
     const m = /^Bearer (.+)$/.exec(req.get('Authorization') || ''); if (!m) { res.status(401).json({ error: 'Not signed in' }); return; }
     let who; try { who = await admin.auth().verifyIdToken(m[1]); } catch (e) { res.status(401).json({ error: 'Sign-in expired' }); return; }
     const login = String(who.email || '').toLowerCase();
+    // a person's own Google connection: open to any signed-in person with a confirmed email, on the team or not
+    if (req.body && req.body.g) { if (!login || who.email_verified === false || (who.firebase && who.firebase.sign_in_provider === 'anonymous')) { res.status(403).json({ error: 'Sign in with your email first' }); return; } await gApi(login, String(req.body.g), req, res); return; }
     if (!login || !(await isTeam(login))) { res.status(403).json({ error: 'Not a team mailbox' }); return; }
     const tok = await mailToken(login, [GM_MOD]); const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
     const b = req.body || {};
