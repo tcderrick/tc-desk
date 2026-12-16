@@ -1085,16 +1085,16 @@ exports.mailIn = onMessagePublished({ topic: TOPIC, memory: '512MiB', timeoutSec
   await withLock(() => mailCheck(cfg).then(() => status({ mailOk: true, mailErr: '' })).catch(e => status({ mailOk: false, mailErr: e.message })));
 });
 
-/* ---------- chat files move to Google Drive a week after they're sent ----------
-   Every night at 11 PM Pacific (inside tick) any chat file older than 7 days is copied to the "TC Desk chat files"
-   folder, the link is saved on the message, a small preview is kept, and the pieces in TC Desk are deleted.
+/* ---------- chat files move to Google Drive three weeks after they're sent ----------
+   Every night at 11 PM Pacific (inside tick) any chat file older than 21 days is copied into the "TC Desk chat files"
+   folder (a folder of its own per deal, named by the address; team and direct chats stay in the main folder), the link is saved on the message, a small preview is kept, and the pieces in TC Desk are deleted.
    Direct-chat files are not shared with the domain. When someone opens a moved file in TC Desk, the app writes
    drvget/{id}; drvGet copies the file back into TC Desk for the preview, and the nightly run clears those copies. */
-const CHAT_DRIVE_DAYS = 7;
-async function chatDriveUpload(tok, folder, dom, m, i, at, addr) {
+const CHAT_DRIVE_DAYS = 21;
+async function chatDriveUpload(tok, folder, dom, m, i, at, addr, plain) {
   let data = ''; for (let c = 0; c < at.n; c++) { const x = await db.doc(`chatatt/${m.id}_${i}_${c}`).get(); if (x.exists) data += dec(x.data()).d || ''; }
   if (!data) return null;
-  const name = (addr ? addr + ' · ' : '') + at.name; const bnd = 'tcd' + Date.now() + i;
+  const name = (addr && !plain ? addr + ' · ' : '') + at.name; const bnd = 'tcd' + Date.now() + i;
   const body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], description: `Sent in TC Desk chat by ${m.by || 'the team'}` })}\r\n--${bnd}\r\nContent-Type: ${at.type || 'application/octet-stream'}\r\n\r\n`), Buffer.from(data, 'base64'), Buffer.from(`\r\n--${bnd}--`)]);
   const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
   const dm = String(m.txId || '').startsWith('dm:');
@@ -1118,6 +1118,15 @@ async function chatDriveDaily(cfg) {
     const cut = Date.now() - CHAT_DRIVE_DAYS * 864e5;
     const sn = await db.collection('chat').where('at', '>', st.from || 0).where('at', '<', cut).get();
     const txCache = {};
+    // one folder per deal inside the main folder, made the first time a file of that deal moves
+    const fref = db.doc('srv/chatdrivef'); const fmap = (await fref.get()).data() || {};
+    const fkey = id => 'f_' + String(id).replace(/[^\w-]/g, '_');
+    const dealFolder = async (txId, addr) => {
+      if (!addr || !txId || txId === '__team' || String(txId).startsWith('dm:')) return folder;
+      const k = fkey(txId); if (fmap[k]) return fmap[k];
+      const nf = await drive(tok, 'files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: String(addr).slice(0, 120), mimeType: 'application/vnd.google-apps.folder', parents: [folder] }) });
+      fmap[k] = nf.id; await fref.set({ [k]: nf.id }, { merge: true }); return nf.id;
+    };
     for (const doc of sn.docs) {
       const m = Object.assign({ id: doc.id }, dec(doc.data()));
       if (m.up || !(m.atts || []).some(x => x && x.n > 0 && !x.drive)) continue;
@@ -1125,7 +1134,11 @@ async function chatDriveDaily(cfg) {
       if (!(m.txId in txCache)) { const tx = m.txId && m.txId !== '__team' && !String(m.txId).startsWith('dm:') ? await txFor(m.txId) : null; txCache[m.txId] = ((tx && tx.f) || {}).address || ''; }
       const done = {};
       for (let i = 0; i < m.atts.length; i++) { const at = m.atts[i]; if (!at || !(at.n > 0) || at.drive) continue;
-        try { const d = await chatDriveUpload(tok, folder, dom, m, i, at, txCache[m.txId]); if (d) done[i] = d; } catch (e) { failed++; firstLeft = firstLeft || m.at; console.warn('chat drive', doc.id, e.message); } }
+        try {
+          let d = null, df = folder; try { df = await dealFolder(m.txId, txCache[m.txId]); } catch (e) { console.warn('chat drive folder', e.message); }
+          try { d = await chatDriveUpload(tok, df, dom, m, i, at, txCache[m.txId], df !== folder); }
+          catch (e) { if (df === folder) throw e; delete fmap[fkey(m.txId)]; try { await fref.set({ [fkey(m.txId)]: admin.firestore.FieldValue.delete() }, { merge: true }); } catch (e2) {} d = await chatDriveUpload(tok, folder, dom, m, i, at, txCache[m.txId]); } // the deal's folder was removed in Drive: main folder this time, a new one next time
+          if (d) done[i] = d; } catch (e) { failed++; firstLeft = firstLeft || m.at; console.warn('chat drive', doc.id, e.message); } }
       if (!Object.keys(done).length) continue;
       await db.runTransaction(async tr => { const s0 = await tr.get(doc.ref); if (!s0.exists) return; const x = dec(s0.data());
         (x.atts || []).forEach((a, i) => { if (done[i] && a) { a.drive = done[i]; delete a.driveErr; } }); tr.set(doc.ref, enc(x)); });

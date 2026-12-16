@@ -15,3 +15,14 @@ echo "== linkSend runs (last 3 hours)"
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="linksend"' --project $P --freshness=3h --limit 30 --format='value(timestamp,severity,textPayload,httpRequest.status)' 2>&1 | cut -c1-300
 echo "== linkreq docs waiting"
 curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/linkreq?pageSize=5" | head -c 600; echo
+echo "--- chat files to Google Drive (nightly) ---"
+curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/srv/chatdrive" | python3 -c "
+import json,sys,datetime
+d=json.load(sys.stdin).get('fields',{})
+def v(k):
+    x=d.get(k,{}); return x.get('integerValue') or x.get('stringValue') or x.get('doubleValue') or x.get('booleanValue') or ''
+def t(k):
+    try: return datetime.datetime.utcfromtimestamp(int(float(v(k)))/1000).strftime('%Y-%m-%d %H:%M UTC')
+    except Exception: return 'never'
+print('last run:',t('lastAt'),'| moved:',v('lastMoved'),'| failed:',v('lastFailed'),'| last day done:',v('lastDay'),'| error:',(v('lastErr') or 'none')[:200],'| folder set:',bool(v('folderId')),'| moves files sent before:',t('from'))
+" || true
