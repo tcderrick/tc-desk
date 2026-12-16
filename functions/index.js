@@ -1124,7 +1124,7 @@ async function chatDriveDaily(cfg) {
     const dealFolder = async (txId, addr) => {
       if (!addr || !txId || txId === '__team' || String(txId).startsWith('dm:')) return folder;
       const k = fkey(txId); if (fmap[k]) return fmap[k];
-      const nf = await drive(tok, 'files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: String(addr).slice(0, 120), mimeType: 'application/vnd.google-apps.folder', parents: [folder] }) });
+      const nf = await drive(tok, 'files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: (String(addr).split(',')[0].trim() || String(addr)).slice(0, 110) + ' Files', mimeType: 'application/vnd.google-apps.folder', parents: [folder] }) });
       fmap[k] = nf.id; await fref.set({ [k]: nf.id }, { merge: true }); return nf.id;
     };
     for (const doc of sn.docs) {
