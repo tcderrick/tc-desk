@@ -1332,7 +1332,7 @@ html.dark .fmbody .fmmsg.open>.fmmst{background:#222222}}
 .sdrvrow{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
 .sdrvrow[hidden]{display:none}
 .sdrvrow>.mlchip{flex:0 1 46%;min-width:0;max-width:none!important;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sdrvrow>.sdrvm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sdrvrow .sdrvm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sdrvact{display:contents}
 @media(max-width:760px){.sdrvrow{flex-wrap:wrap}.sdrvrow>.mlchip{flex:1 1 100%}}
 .cdxpick{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .cdxrow{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.cdxrow.off{opacity:.55}.cdxrow .cdxl{flex:1;display:flex;flex-direction:column;gap:2px}.cdxrow input[type=number]{width:74px}
@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:75}
+:root{--cssv:76}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1593,7 +1593,17 @@ html.pcfitm.pckb .pmain .ptlist{display:none}
 .sdrvck{flex:none;width:18px!important;height:18px;margin:0 2px 0 0;cursor:pointer}
 .sdrvsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;position:sticky;top:0;z-index:3;background:var(--card,#fff);border:1px solid var(--line,#d0d5dd);border-radius:10px;padding:8px 10px;margin:4px 0 8px;box-shadow:0 4px 12px rgba(16,24,40,.12)}
 .sdrvsel[hidden]{display:none}.sdrvsel b{margin-right:4px}
-.sdrvrow>.sdrvck+.mlchip{max-width:calc(100% - 30px)!important}
+@media(max-width:760px){
+.sdrvlist>.sdrvrow{display:grid!important;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:center;padding:9px 0}
+.sdrvlist>.sdrvrow[hidden]{display:none!important}
+.sdrvlist>.sdrvrow>.sdrvck{grid-row:1;grid-column:1;width:20px!important;height:20px}
+.sdrvlist>.sdrvrow>.mlchip{grid-row:1;grid-column:2;max-width:none!important;width:100%;box-sizing:border-box}
+.sdrvlist>.sdrvrow>.sdrvact{grid-row:2;grid-column:2;display:flex;align-items:center;gap:4px;min-width:0}
+.sdrvlist .sdrvact .sdrvm{flex:1 1 0;font-size:12px}
+.sdrvlist .sdrvact .ib,.sdrvact .btn{flex:none}
+.sdrvlist .sdrvact .btn.sm{padding:3px 8px;font-size:12px}
+.sdrvsel{gap:5px;padding:7px 8px}.sdrvsel b{flex-basis:100%}
+}
 /*DARK*/
 
 
