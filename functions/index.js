@@ -1568,7 +1568,8 @@ exports.dsApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.m
     let who; try { who = await admin.auth().verifyIdToken(m[1]); } catch (e) { res.status(401).json({ error: 'Sign-in expired' }); return; }
     const login = String(who.email || '').toLowerCase();
     if (!login || !(await isTeam(login))) { res.status(403).json({ error: 'Only the team can use DocuSign here' }); return; }
-    const cl = await dsClient(); const b = req.body || {}; const op = String(b.op || ''); const ref = db.doc('srv/' + dsKey(login));
+    const bin = String(req.query.op || '') === 'file';
+    const cl = await dsClient(); const b = bin ? { op: 'file', envelopeId: req.query.envelopeId, documentId: req.query.documentId, name: req.query.name } : (req.body || {}); const op = String(b.op || ''); const ref = db.doc('srv/' + dsKey(login));
     if (op === 'status') { const d = (await ref.get()).data(); res.json({ ready: !!cl, env: cl ? cl.env : '', connected: !!(d && d.rt && !d.bad), expired: !!(d && d.bad), name: (d && d.name) || '', account: (d && d.acctName) || '' }); return; }
     if (op === 'off') { await ref.delete().catch(() => {}); delete _dsT[login]; res.json({ ok: true }); return; }
     if (!cl) { res.status(412).json({ error: 'The DocuSign connection is not set up on the server yet', code: 'no_client' }); return; }
@@ -1586,6 +1587,19 @@ exports.dsApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.m
       res.json({ envelopeId: j.envelopeId }); return;
     }
     if (!envId) { res.status(400).json({ error: 'Which envelope?' }); return; }
+    const dsTabs = async (docId, tabs) => {
+      const by = {}; (Array.isArray(tabs) ? tabs : []).slice(0, 400).forEach(f => { const rid = String(f.rid || '').replace(/\D/g, ''); if (!rid) return; const k = f.t === 'sign' ? 'signHereTabs' : f.t === 'date' ? 'dateSignedTabs' : f.t === 'init' ? 'initialHereTabs' : f.t === 'name' ? 'fullNameTabs' : f.t === 'text' ? 'textTabs' : f.t === 'chk' ? 'checkboxTabs' : ''; if (!k) return;
+        const tab = { documentId: docId, pageNumber: String(Math.max(1, +f.p || 1)), xPosition: String(Math.max(0, Math.round(+f.x || 0))), yPosition: String(Math.max(0, Math.round(+f.y || 0))) }; if (f.scale && (k === 'signHereTabs' || k === 'initialHereTabs')) tab.scaleValue = String(f.scale); if (k === 'dateSignedTabs' || k === 'fullNameTabs' || k === 'textTabs') { tab.font = 'helvetica'; tab.fontSize = 'size9'; } if (k === 'textTabs') { tab.width = String(Math.max(20, Math.round(+f.w || 130))); tab.height = String(Math.max(10, Math.round(+f.h || 16))); tab.required = 'false'; }
+        ((by[rid] = by[rid] || {})[k] = by[rid][k] || []).push(tab); });
+      let n = 0; for (const rid of Object.keys(by)) { await dsCall(t, 'POST', '/envelopes/' + envId + '/recipients/' + rid + '/tabs', by[rid]); n += Object.values(by[rid]).reduce((a, x) => a + x.length, 0); } return n;
+    };
+    if (op === 'file') {
+      const docId = String(+b.documentId || 0); const raw = req.rawBody; if (docId === '0' || !raw || !raw.length) { res.status(400).json({ error: 'No document' }); return; }
+      if (raw.length > 25 * 1048576) { res.status(413).json({ error: 'That file is over the 25 MB limit' }); return; }
+      await dsCall(t, 'PUT', '/envelopes/' + envId + '/documents', { documents: [{ documentId: docId, name: String(b.name || 'Document').slice(0, 100), fileExtension: 'pdf', order: docId, documentBase64: Buffer.from(raw).toString('base64') }] });
+      res.json({ ok: true }); return;
+    }
+    if (op === 'tabs') { const docId = String(+b.documentId || 0); if (docId === '0') { res.status(400).json({ error: 'Which document?' }); return; } res.json({ ok: true, tabs: await dsTabs(docId, b.tabs) }); return; }
     if (op === 'doc') {
       const docId = String(+b.documentId || 0); if (docId === '0' || typeof b.data !== 'string' || !b.data) { res.status(400).json({ error: 'No document' }); return; }
       await dsCall(t, 'PUT', '/envelopes/' + envId + '/documents', { documents: [{ documentId: docId, name: String(b.name || 'Document').slice(0, 100), fileExtension: 'pdf', order: docId, documentBase64: b.data }] });
