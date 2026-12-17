@@ -1779,7 +1779,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
  if(b.hasAttribute('data-sdsdel')){const x=L[+b.dataset.sdsdel];const n=(S.tx||[]).filter(t=>(t.sdocs||[]).some(d=>d.side===x.k&&!d.done)).length;if(n){toast(n+' deal'+(n===1?' has':'s have')+' open items on this list. Uncheck it to hide it instead.');return}L.splice(+b.dataset.sdsdel,1);sdsSave(L);return}
  const el=document.getElementById('sdsNew');const v=String(el&&el.value||'').trim();if(!v){toast('Type the list name first');return}L.push({k:'c_'+uid().slice(0,8),lbl:v,hide:false,desc:'',base:false,like:'',items:[],auto:false});sdsSave(L);toast('Added '+v)});
 function sdTab(tx){S._sdq=S._sdq||{};if(db&&!window.TCD_WS){sdSides().forEach(([side])=>{const id=tx.id+'_'+side;if(S._sdq[id])return;const r0=db.collection('sdq').doc(id);if(typeof r0.get!=='function')return;S._sdq[id]={};r0.get().then(x=>{const o=x&&(x.data?x.data():x);if(o&&(o.lastAt||o.last)){S._sdq[id]=o;if(S.tab==='sdocs')sdRe()}}).catch(()=>{})})}
- const srv=srvOn()&&!window.TCD_WS;return `${srv?`<div class="row between sdholdbar ${sdHeld(tx)?'on':''}"><span class="small">${tx.sdHold===true?'⏸ Reminders are paused for this file. Nothing goes out until you turn them back on.':sdUntil(tx)?'⏸ Reminders are paused until '+esc(fmtS(sdUntil(tx)))+'. They start again that day at the usual time.':'Reminders go out on their schedule.'}</span><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">${sdHeld(tx)?`<button class="btn sm pri" data-act="sd-hold">Turn reminders back on</button>`:`<span class="small">Pause for</span><input id="sdPauseN" type="number" min="1" max="60" value="3" style="width:58px"><span class="small">days</span><button class="btn sm" data-act="sd-pausen">⏸ Pause</button><button class="btn sm ghost" data-act="sd-hold" title="Nothing goes out until you turn reminders back on">Pause until I turn it back on</button>`}</div></div>`:''}<p class="hint" style="margin:0 0 10px">Track documents that still need to come back. ${srv?'TC Desk emails each list on the days and time you pick, with the documents attached, until everything is checked off.':'Use Send reminder now to email a list with the documents attached.'}</p>${sdsList().filter(x=>!x.hide).map(x=>sdsRender(tx,x)).join('')}${(()=>{try{return sdUpHTML(tx)}catch(e){return ''}})()}${(()=>{try{return sdRecvHTML(tx)}catch(e){return ''}})()}`}
+ const srv=srvOn()&&!window.TCD_WS;return `${srv?`<div class="row between sdholdbar ${sdHeld(tx)?'on':''}"><span class="small">${tx.sdHold===true?'⏸ Reminders are paused for this file. Nothing goes out until you turn them back on.':sdUntil(tx)?'⏸ Reminders are paused until '+esc(fmtS(sdUntil(tx)))+'. They start again that day at the usual time.':'Reminders go out on their schedule.'}</span><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">${sdHeld(tx)?`<button class="btn sm pri" data-act="sd-hold">Turn reminders back on</button>`:`<span class="small">Pause for</span><input id="sdPauseN" type="number" min="1" max="60" value="3" style="width:58px"><span class="small">days</span><button class="btn sm" data-act="sd-pausen">⏸ Pause</button><button class="btn sm ghost" data-act="sd-hold" title="Nothing goes out until you turn reminders back on">Pause until I turn it back on</button>`}</div></div>`:''}<p class="hint" style="margin:0 0 10px">Track documents that still need to come back. ${srv?'TC Desk emails each list on the days and time you pick, with the documents attached, until everything is checked off.':'Use Send reminder now to email a list with the documents attached.'}</p>${sdsList().filter(x=>!x.hide).map(x=>sdsRender(tx,x)).join('')}${(()=>{try{return discHTML(tx)}catch(e){console.warn('disc',e);return ''}})()}${(()=>{try{return sdUpHTML(tx)}catch(e){return ''}})()}${(()=>{try{return sdRecvHTML(tx)}catch(e){return ''}})()}`}
 /* "Send documents": one email right now with the files attached, then the list starts over. */
 // Clear the Send documents list (only the given items, or all of them) and the one-off message.
 function sdNowClear(tc,ids){const S0=ids?new Set(ids):null;const left=(tc.sdocs||[]).filter(d=>(d.side||'oth')==='now'&&S0&&!S0.has(d.id));tc.sdocs=(tc.sdocs||[]).filter(d=>(d.side||'oth')!=='now'||(S0&&!S0.has(d.id)));if(!left.length&&tc.sdCfg&&tc.sdCfg.now){const k=tc.sdCfg.now;tc.sdCfg.now={to:k.to,cc:k.cc}}delete tc.sdNowOut;S._sdNew.now=[];touch(tc,1);try{if(S.view==='detail'&&S.tab==='sdocs'&&S.txId===tc.id)sdRe()}catch(e){}}
@@ -2043,7 +2043,7 @@ const MIC={rep:'<svg class="ric" viewBox="0 0 24 24" width="17" height="17" fill
  mail:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="16" height="13" rx="2.5"/><path d="M3.5 8.5l7.5 5.5 7.5-5.5"/><circle cx="19.5" cy="5.5" r="2.6" fill="currentColor" stroke="none"/></svg>',
  snz:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="8"/><path d="M12 8v4.8l3 1.8M5 3.5L2.8 5.6M19 3.5l2.2 2.1"/></svg>',
  chat:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5z"/></svg>'};
-const CSSV=61;
+const CSSV=62;
 function cssHeal(){try{if(location.protocol==='file:'||window._cssHealing)return;const have=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cssv'),10)||0;if(have>=CSSV)return;window._cssHealing=1;
  fetch('/index.html?c='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/<style[^>]*>([\s\S]*?)<\/style>/i.exec(t||'');const v=m?(+((/--cssv:\s*(\d+)/.exec(m[1])||[])[1])||0):0;window._cssHealing=0;if(!m||v<CSSV)return;const st=document.querySelector('head style');if(!st)return;st.textContent=m[1];try{_tsInit=false;_tsBase.length=0;_tsBase._on=false;textSizeApply(tsGet())}catch(e){}}).catch(()=>{window._cssHealing=0})}catch(e){}}
 setTimeout(cssHeal,1500);setInterval(cssHeal,90e3);
@@ -2095,6 +2095,171 @@ function sdRecvList(tx,all){const out=[],seen=new Map();if(typeof fmList!=='func
 const sdRvKey=o=>String(o.a.name||'').toLowerCase()+'|'+(o.a.size||0);
 /* ---------- Need to upload: documents this deal still has to get into compliance. Kept on the deal as tx.upNeed
    [{id,k,name,at,by,done,doneBy}] where k is the same file key the list below uses, or '' for a name typed by hand. ---------- */
+
+/* ---------- Disclosures checklist: the team's compliance list, tailored to each deal (year built, city, county, brokerage).
+   State sits on the deal as tx.disc {have:{key:ms},by:{key:name},na:{key:1},force:{key:1}}. ---------- */
+const DISC_REV='12.11.2026';
+const DISC_TX=[['tds','TDS 6/24'],['spq','SPQ 12/26'],['solar','-*Solar Advisory 12/25'],['esd','-*ESD 6/26 + WHSD 12/23'],['avid','AVID 6/24'],['eq','-*Earthquake if built before 1960 (1960 not included) 2020','eq'],['lead','*Ld paint if before 1978 (1978 included) 6/26','lead'],['city','-*City Requirements','city'],['crs','CRS + Printout'],['prelim','Prelim'],['nhd','NHD Report - Check dates 6 months'],['fhds','Fire Hardening?'],['rcsd','*RCSD - Representative Capacity signature Disclosure 12/26'],['ta','*TA (If trust) -Trust Advisory 6/25'],['aaa','<*AAA or ABA/ACS (If more than one agent) 6/26'],['ncoa','NCOA 6/24'],['eei','*Elevated Element Inspection/Wooden Balconies/Stairs Addendum 12/24'],['sfls','SFLS 12/24'],['sbsa','SBSA 12/26'],['mca','MCA 6/24'],['dda','<*County DDA','county'],['wc','Water Conserving 6/24'],['hog','Homeowner’s guide signature page'],['wfa','Wildfire Advisory 12/25'],['bhaa','*BHAA? - Buyers Homeowner’s association advisory 6/24'],['hoa','*HOA Docs - 1st page of each PDF should be with seller’s signature then Buyer’s stamp'],['psd','*Parking and Storage (PSD) 6/23'],['bca','BCA 6/25'],['biw','BIW'],['tca','TCA 12/26'],['tenant','-*Tenant Documents - Lease Agreement & Tenant Estoppel (TOPA)'],['fvac','-* FVAC'],
+ ['bk_exp','eXp - eXp Affiliated','bk:exp'],['bk_ggsir','GGSIR - Links, Prelim advisory, Gas Appliances & NHD Advisory','bk:ggsir'],['bk_rog','ROG - CC&Rs, PVOH, Indemnification','bk:rog'],['bk_compass','Compass - Affiliated, Environmental, Water Restrictions, Links, Prelim, Nonsolicitation, CMA','bk:compass'],['bk_sequoia','Sequoia - SQ Non-Confor','bk:sequoia'],['bk_winkler','Winkler - Advisory Electronic, AI Advisory','bk:winkler'],['bk_kw','KW - PVOH','bk:kw']];
+const DISC_LS=[['tds','TDS 6/24'],['spq','SPQ 12/26'],['solar','-*Solar Advisory 12/25'],['esd','-*ESD 6/26 + WHSD 12/23'],['eq','-*Earthquake if built before 1960 (1960 not included) 2020','eq'],['avid','AVID 6/24'],['psd','*Parking and Storage (PSD) 6/23'],['city','-*City Requirements','city'],['crs','CRS + *Printout'],['prelim','Prelim'],['nhd','NHD Report'],['fhds','Fire Hardening? 12/26'],['rcsd','*LLC *RCSD - Representative Capacity signature Disclosure 12/26'],['ta','*TA (If trust) -Trust Advisory 6/25'],['aaa','<*AAA or ABA/ACS (If more than one agent) 6/26'],['dia','DIA 12/26'],['sfls','SFLS 12/24'],['sbsa','SBSA 12/26'],['mca','MCA 6/24'],['dda','<*County DDA','county'],['lead','*Ld paint if before 1978 (1978 included) 6/26','lead'],['wc','Water Conserving 6/24'],['hog','Homeowner’s guide signature page (excluding Compass)'],['hoa','*HOA Docs - 1st page of each PDF should be with seller’s signature then Buyer’s stamp'],['eei','*Elevated Element Inspection/Wooden Balconies/Stairs Addendum 12/24'],
+ ['h_dio','Create and Upload these docs to d.io','head'],['bba','Buyer Brokerage Advisories (Compass Environmental)'],['bhaa','*BHAA? - Buyers Homeowner’s association advisory 6/24'],['wfa','Wildfire Advisory 12/25'],['bca','BCA 6/25'],['biw','BIW'],['bie','BIE'],['ncoa','NCOA'],['tca','TCA 12/26'],
+ ['bk_exp','eXp - eXp Affiliated','bk:exp'],['bk_ggsir','GGSIR - Links, Prelim advisory, Gas Appliances(b) & NHD Advisory(b)','bk:ggsir'],['bk_rog','ROG - CC&Rs, PVOH(b), Indemnification(s)','bk:rog'],['bk_compass','Compass - Prelim, Links, Affiliated, Water Restrictions, Seller Advisories','bk:compass'],['bk_sequoia','Sequoia - SQ Non-Confor(b)','bk:sequoia'],['bk_winkler','Winkler - Advisory Electronic, AI Advisory','bk:winkler'],['bk_kw','KW - PVOH (b)','bk:kw']];
+const DISC_BK={exp:/\bexp\b/i,ggsir:/sotheby|ggsir|golden gate/i,rog:/\brog\b|red oak/i,compass:/compass/i,sequoia:/sequoia/i,winkler:/winkler/i,kw:/\bkw\b|keller\s*williams/i};
+/* # county, + county wide item, plain line = city (several cities share a line with |), - item for the city above */
+const DISC_CITY=`#Alameda County
++Alameda County Disclosures and Disclaimers Advisories 7/2025
+Alameda
+-Purchase Agreement Addendum 12/25
+-Sewer Lateral Requirement
+-Gas Shut Off
+-Alameda Permits
+Albany
+-Sewer Required after 8/1
+Berkeley
+-Purchase Agreement Addendum 1/26
+-BESO
+-Energy Inspection
+-Sewer Lateral
+Castro Valley
+-Purchase Agreement Addendum 4/21
+-Sewer Compliance
+Dublin
+Emeryville
+-Sewer Required after 8/1
+Fremont
+Hayward
+-Sewer Required after 8/1
+Livermore
+-City 3R
+Newark
+Oakland
+-Purchase Agreement Addendum 3/25
+-Sewer Lateral
+-Sidewalk Ordinance
+-Oakland Sidewalk Advisory 4/23
+Piedmont
+-Sewer Required after 8/1
+Pleasanton
+San Leandro
+-Sewer Required after 8/1
+Union City
+#Contra Costa County
++Contra Costa Disclosures and Disclaimers Advisories 7/2025
+Antioch
+Bay Point
+-No Sewer Lateral
+-Needs gas shut off
+Brentwood
+Clayton
+Concord
+-Weatherization
+Danville
+El Cerrito
+-Sewer Required after 8/1
+-El Cerrito PAA
+El Sobrante|Pinole|Richmond
+-Contra Costa Purchase Agreement Addendum
+-West County Must be completed by the seller, or financial deferral only
+-Sewer Requirements
+-Gas Shut off
+Hercules
+-Sewer Lateral
+-Gas Shut off
+Lafayette
+Martinez
+Moraga
+Oakley
+-Purchase Agreement Addendum
+-Sewer Required after 8/1
+Orinda
+Pittsburg
+Pleasant Hill
+-Pleasant Hill Weatherization Disclosure
+Richmond
+-Sewer Required after 8/1
+San Pablo
+-San Pablo Purchase Agreement Addendum
+-Sewer Required after 8/1
+San Ramon
+Walnut Creek
+#Marin County
+Mill Valley
+-City Inspection
+-Sewer Required after 8/1
+Novato
+San Anselmo|San Rafael|Sausalito|Tiburon
+-Sewer Required after 8/1
+#Napa County
+American Canyon|Calistoga|Napa|St Helena|Yountville
+#Sacramento County
+Citrus Heights|Elk Grove|Folsom|Galt|Isleton|Rancho Cordova|Sacramento
+#San Francisco County
++San Francisco Disclosures and Disclaimers Advisory
++RPA Advisories
++3R Report
++Energy and Water Inspection
++Ack of Receipt
++Adjacent Industrial Use Advisory
++Energy and Water Advisory
++Flood Map Advisory
++Hazardous Waste
++Underground Tank Inspection (optional)
+San Francisco
+#San Joaquin County
+Escalon|Lathrop|Lodi|Manteca|Ripon|Stockton|Tracy
+#San Mateo County
++San Francisco Disclosures and Disclaimers Advisory
+Burlingame|Millbrae|San Bruno|San Carlos|San Mateo|South San Francisco
+-Sewer Required after 8/1
+Daly City
+#Santa Clara County
++San Mateo Santa Clara Counties Advisories
+Cupertino|Gilroy|Los Altos|Los Gatos|Milpitas|Mountain View|Palo Alto|Santa Clara|Saratoga|Sunnyvale
+Morgan Hill
+-Sewer Required after 8/1
+San Jose
+-Fireplace Disclosure
+-Tree Disclosure and Ordinance - NHD
+#Solano County
++Solano Disclosures and Disclaimers Advisory
+Benicia|Dixon|Fairfield|Suisun City|Vacaville|Vallejo
+#Sonoma County
+Cloverdale|Cotati|Petaluma|Rohnert Park|Santa Rosa|Sebastopol|Windsor
+Healdsburg|Sonoma
+-Sewer Required after 8/1
+#Stanislaus County
+Ceres|Hughson|Modesto|Newman|Oakdale|Patterson|Riverbank|Turlock|Waterford
+#Yolo County
+Davis
+-City Inspection
+Woodland|West Sacramento|Winters`;
+let _discCity=null;
+function discCityMap(){if(_discCity)return _discCity;const M=new Map();let county='',cw=[],cur=[];DISC_CITY.split('\n').forEach(l=>{l=l.trim();if(!l)return;if(l[0]==='#'){county=l.slice(1);cw=[];cur=[];return}if(l[0]==='+'){cw.push(l.slice(1));return}if(l[0]==='-'){cur.forEach(c=>{const e=M.get(c);if(e)e.items.push(l.slice(1))});return}cur=l.split('|').map(x=>x.trim().toLowerCase());cur.forEach(c=>{if(!M.has(c))M.set(c,{county,cw,items:[]})})});_discCity=M;return M}
+function discCityOf(tx){const c=String((tx.f||{}).city||'').replace(/,?\s*(ca|california)\.?$/i,'').trim().toLowerCase();if(!c)return {name:'',e:null};return {name:String(tx.f.city).trim(),e:discCityMap().get(c)||null}}
+const discSlug=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40);
+function discRows(tx){const f=tx.f||{};const L=kindOf(tx)==='listing';const D=tx.disc||{};const force=D.force||{};const ym=/\d{4}/.exec(String(f.year_built||''));const yr=ym?+ym[0]:0;const bks=['ba','bca','la','lca'].map(k=>f[k+'_brokerage']||'').join(' | ');const ct=discCityOf(tx);const on=[],off=[];
+ (L?DISC_LS:DISC_TX).forEach(([k,t,r])=>{if(r==='head'){on.push({k,t,head:1});return}
+  if(r==='eq'&&yr>=1960&&!force[k]){off.push({k,t,why:'Built in '+yr}) ;return}
+  if(r==='lead'&&yr>1978&&!force[k]){off.push({k,t,why:'Built in '+yr});return}
+  if(r&&r.indexOf('bk:')===0&&!DISC_BK[r.slice(3)].test(bks)&&!force[k]){off.push({k,t,why:'That brokerage is not on this deal'});return}
+  if(r==='city'){if(ct.e){if(ct.e.items.length)ct.e.items.forEach(x=>on.push({k:'city-'+discSlug(x),t:x,grp:ct.name}));else on.push({k:'city-none',t:ct.name+': nothing extra on your city list',info:1});return}on.push({k,t:t+(ct.name?' ('+ct.name+' is not on your city list)':'')});return}
+  if(r==='county'){if(ct.e){if(ct.e.cw.length)ct.e.cw.forEach(x=>on.push({k:'cnty-'+discSlug(x),t:x,grp:ct.e.county}));else on.push({k:'cnty-none',t:ct.e.county+': no county advisory on your list',info:1});return}on.push({k,t});return}
+  on.push({k,t})});return {on,off,yr,ct}}
+function discHTML(tx){let K='';try{K=kindOf(tx)}catch(e){return ''}if(K!=='transaction'&&K!=='listing')return '';
+ const D=tx.disc||{};const have=D.have||{},na=D.na||{},by=D.by||{};const R=discRows(tx);const items=R.on.filter(x=>!x.head&&!x.info);const live=items.filter(x=>!na[x.k]);const got=live.filter(x=>have[x.k]).length;const open=prefs().discOpen!==0;
+ const row=x=>x.head?`<div class="dischead">${esc(x.t)}</div>`:x.info?`<div class="sdrvrow discrow"><span class="sdupck" style="visibility:hidden"></span><span class="disct mut">${esc(x.t)}</span></div>`:`<div class="sdrvrow discrow${have[x.k]?' dn':''}${na[x.k]?' na':''}"><button type="button" class="sdupck${have[x.k]?' on':''}" data-dck="${esc(x.k)}" ${na[x.k]?'disabled':''} title="${have[x.k]?'In the file. Click to undo.':'Mark it as in the file'}">${have[x.k]?'✓':''}</button><span class="disct">${x.grp?`<span class="tag">${esc(x.grp)}</span> `:''}${esc(x.t)}</span><span class="mut small sdrvm">${na[x.k]?'N/A':have[x.k]?'in the file'+(by[x.k]?' · '+esc(by[x.k]):'')+' · '+esc(sdUpDay(have[x.k])):''}</span><button type="button" class="btn sm ghost${na[x.k]?' on':''}" data-dna="${esc(x.k)}" title="${na[x.k]?'Put it back on the list':'Not needed on this deal'}">${na[x.k]?'↩ Needed':'N/A'}</button></div>`;
+ const facts=[R.yr?'built '+R.yr:'no year built yet',R.ct.name?(R.ct.name+(R.ct.e?', '+R.ct.e.county:'')):'no city yet'].join(' · ');
+ return `<div class="card disc" data-disc="${tx.id}" style="margin-top:14px"><details data-discd="${tx.id}" ${open?'open':''}><summary><b>📋 Disclosures checklist</b> <span class="nbadge" style="background:${got===live.length&&live.length?'#16a34a':'#667085'}">${got} of ${live.length}</span> <span class="mut small">Your ${K==='listing'?'listing':'transaction'} checklist (revised ${DISC_REV}), fitted to this deal: ${esc(facts)}</span></summary>
+ ${!R.yr?'<p class="hint" style="margin:8px 0 0">Add the year built on Attributes and the earthquake and lead paint lines drop off when they do not apply.</p>':''}
+ <div class="sdrvlist" style="margin-top:8px">${R.on.map(row).join('')}</div>
+ ${R.off.length?`<details class="sdupdone" style="margin-top:8px"><summary class="mut small">Left off for this deal (${R.off.length})</summary><div class="sdrvlist">${R.off.map(x=>`<div class="sdrvrow discrow na"><span class="disct">${esc(x.t)}</span><span class="mut small sdrvm">${esc(x.why)}</span><button type="button" class="btn sm ghost" data-dforce="${esc(x.k)}">Add anyway</button></div>`).join('')}</div></details>`:''}</details></div>`}
+function discRe(tx){try{const a=document.querySelector('.card.disc');if(a){const y=window.scrollY;a.outerHTML=discHTML(tx);window.scrollTo(0,y)}}catch(e){}}
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.discd){try{prefs().discOpen=d.open?1:0;saveLS()}catch(er){}}},true);
+document.addEventListener('click',e=>{const t=e.target;if(!t||!t.closest)return;const ck=t.closest('[data-dck]'),na=t.closest('[data-dna]'),fo=t.closest('[data-dforce]');if(!ck&&!na&&!fo)return;const tx=getTx();if(!tx)return;const D=tx.disc=Object.assign({},tx.disc||{});D.have=Object.assign({},D.have||{});D.by=Object.assign({},D.by||{});D.na=Object.assign({},D.na||{});D.force=Object.assign({},D.force||{});
+ if(ck){const k=ck.dataset.dck;if(D.have[k]){delete D.have[k];delete D.by[k]}else{D.have[k]=Date.now();D.by[k]=sdUpWho()}}
+ else if(na){const k=na.dataset.dna;if(D.na[k])delete D.na[k];else D.na[k]=1}
+ else{D.force[fo.dataset.dforce]=1}
+ touch(tx,1);discRe(tx)});
 function sdUpList(tx){return Array.isArray(tx.upNeed)?tx.upNeed:[]}
 function sdUpWho(){try{return fmMyName()||''}catch(e){return ''}}
 function sdUpDay(ms){try{return new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric'})}catch(e){return ''}}
