@@ -842,6 +842,15 @@ const aiCall = async body => {
   if (!r.ok) { const er = new Error(j.error || ('AI reading failed (' + r.status + ')')); er.code = j.code || ''; throw er }
   return j;
 };
+/* DocuSign pass-through: the person's own DocuSign account, reached through the server (which keeps the connection) */
+const DS_URL = 'https://us-west2-' + fbApp.options.projectId + '.cloudfunctions.net/dsApi';
+window.tcdDS = async body => {
+  const u = auth.currentUser; if (!u) throw new Error('Sign in first');
+  const r = await fetch(DS_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + await u.getIdToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let j = {}; try { j = await r.json() } catch (e) {}
+  if (!r.ok) { const er = new Error(j.error || ('DocuSign request failed (' + r.status + ')')); er.code = j.code || ''; throw er }
+  return j;
+};
 const aiB64 = bl => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).replace(/^data:[^,]*,/, '')); fr.onerror = no; fr.readAsDataURL(bl) });
 let aiSt = { at: 0, v: null };
 const aiBody = async (prompt, opts, json) => {

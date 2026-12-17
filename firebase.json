@@ -21,6 +21,13 @@
         }
       },
       {
+        "source": "/api/dscb",
+        "function": {
+          "functionId": "dsApi",
+          "region": "us-west2"
+        }
+      },
+      {
         "source": "/welcome",
         "destination": "/welcome.html"
       },

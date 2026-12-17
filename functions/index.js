@@ -1514,6 +1514,92 @@ exports.aiApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.m
   } catch (e) { console.error('aiApi', String(e && e.message || e)); res.status(500).json({ error: 'AI reading failed on the server' }); }
 });
 
+/* ---------- DocuSign pass-through: each person connects their own DocuSign account, and TC Desk builds a draft
+   envelope there (documents, recipients, and the signature, date and initial fields set in the packet preview).
+   Nothing is sent from here: the draft opens in DocuSign's own screen, where the person reviews it and presses Send.
+   Off until srv/dsclient = { id, secret, env } holds the DocuSign app (env "demo" for the developer sandbox, "prod" for live). ---------- */
+let _dsc = { at: 0, v: null }; const _dsT = {};
+async function dsClient() {
+  if (Date.now() - _dsc.at < 2 * 60e3) return _dsc.v;
+  let v = null; try { const d = (await db.doc('srv/dsclient').get()).data(); if (d && d.id && d.secret) v = { id: String(d.id).trim(), secret: String(d.secret).trim(), env: d.env === 'prod' ? 'prod' : 'demo' }; } catch (e) {}
+  _dsc = { at: Date.now(), v }; return v;
+}
+const dsHost = cl => cl.env === 'prod' ? 'https://account.docusign.com' : 'https://account-d.docusign.com';
+const dsKey = email => 'dstok_' + String(email || '').toLowerCase().replace(/[^\w.@+-]/g, '_');
+const dsBasic = cl => 'Basic ' + Buffer.from(cl.id + ':' + cl.secret).toString('base64');
+async function dsTok(login) {
+  const cl = await dsClient(); if (!cl) return null; const ref = db.doc('srv/' + dsKey(login));
+  const c = _dsT[login]; if (c && c.exp > Date.now() + 120e3) return c;
+  const d = (await ref.get()).data(); if (!d || !d.rt || d.bad || !d.acct || !d.base) return null;
+  const r = await fetch(dsHost(cl) + '/oauth/token', { method: 'POST', headers: { Authorization: dsBasic(cl), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: d.rt }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) { if (j.error === 'invalid_grant') { try { await ref.set({ bad: true, badAt: Date.now() }, { merge: true }); } catch (e) {} } console.warn('docusign token', j.error || r.status); return null; }
+  if (j.refresh_token && j.refresh_token !== d.rt) { try { await ref.set({ rt: j.refresh_token, rtAt: Date.now() }, { merge: true }); } catch (e) {} }
+  return (_dsT[login] = { tok: j.access_token, exp: Date.now() + Math.max(60, (+j.expires_in || 3600) - 100) * 1000, acct: d.acct, base: d.base });
+}
+async function dsCall(t, method, path, body) {
+  const r = await fetch(t.base + '/restapi/v2.1/accounts/' + t.acct + path, { method, headers: { Authorization: 'Bearer ' + t.tok, 'Content-Type': 'application/json', Accept: 'application/json' }, body: body == null ? undefined : JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) { const er = new Error((j && (j.message || j.errorCode)) || ('DocuSign answered ' + r.status)); er.ds = (j && j.errorCode) || String(r.status); throw er; }
+  return j;
+}
+async function dsCallback(req, res) {
+  res.set('Cache-Control', 'no-store'); const esc2 = v => String(v || '').replace(/[&<>"']/g, '');
+  try {
+    const cl = await dsClient(); if (!cl) { res.status(412).send(gPage('Not set up yet', 'The DocuSign connection is not set up on the server yet.')); return; }
+    if (req.query.error) { res.status(200).send(gPage('Not connected', 'DocuSign did not finish the connection (' + esc2(req.query.error) + '). Nothing was changed.')); return; }
+    const st = gStateOk(cl.secret, req.query.state); if (!st || !req.query.code) { res.status(400).send(gPage('That link has expired', 'Start the connection again from Settings in TC Desk.')); return; }
+    const r = await fetch(dsHost(cl) + '/oauth/token', { method: 'POST', headers: { Authorization: dsBasic(cl), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: String(req.query.code) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token || !j.refresh_token) { console.warn('docusign code', j.error || r.status); res.status(200).send(gPage('Not connected', 'DocuSign would not complete the connection. Try again from Settings.')); return; }
+    const u = await (await fetch(dsHost(cl) + '/oauth/userinfo', { headers: { Authorization: 'Bearer ' + j.access_token } })).json().catch(() => ({}));
+    const A = Array.isArray(u.accounts) ? u.accounts : []; const a = A.find(x => String(x.is_default) === 'true') || A[0];
+    if (!a || !a.account_id || !a.base_uri) { res.status(200).send(gPage('Not connected', 'DocuSign did not say which account to use.')); return; }
+    await db.doc('srv/' + dsKey(st.e)).set({ rt: j.refresh_token, acct: String(a.account_id), base: String(a.base_uri).replace(/\/+$/, ''), acctName: String(a.account_name || ''), name: String(u.name || ''), env: cl.env, at: Date.now() });
+    delete _dsT[st.e];
+    res.status(200).send(gPage('DocuSign is connected', 'TC Desk can now put disclosure packets into your DocuSign account as drafts. You can disconnect in Settings at any time.'));
+  } catch (e) { console.error('dsCallback', String(e && e.message || e)); res.status(500).send(gPage('Something went wrong', 'The connection was not saved. Try again from Settings.')); }
+}
+exports.dsApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.map(h => 'https://' + h) }, async (req, res) => {
+  try {
+    if (req.method === 'GET') { await dsCallback(req, res); return; }
+    if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+    const m = /^Bearer (.+)$/.exec(req.get('Authorization') || ''); if (!m) { res.status(401).json({ error: 'Not signed in' }); return; }
+    let who; try { who = await admin.auth().verifyIdToken(m[1]); } catch (e) { res.status(401).json({ error: 'Sign-in expired' }); return; }
+    const login = String(who.email || '').toLowerCase();
+    if (!login || !(await isTeam(login))) { res.status(403).json({ error: 'Only the team can use DocuSign here' }); return; }
+    const cl = await dsClient(); const b = req.body || {}; const op = String(b.op || ''); const ref = db.doc('srv/' + dsKey(login));
+    if (op === 'status') { const d = (await ref.get()).data(); res.json({ ready: !!cl, env: cl ? cl.env : '', connected: !!(d && d.rt && !d.bad), expired: !!(d && d.bad), name: (d && d.name) || '', account: (d && d.acctName) || '' }); return; }
+    if (op === 'off') { await ref.delete().catch(() => {}); delete _dsT[login]; res.json({ ok: true }); return; }
+    if (!cl) { res.status(412).json({ error: 'The DocuSign connection is not set up on the server yet', code: 'no_client' }); return; }
+    if (op === 'start') {
+      const redirect = 'https://' + G_HOSTS[0] + '/api/dscb';
+      const state = gState(cl.secret, { e: login, t: Date.now(), r: redirect, n: require('crypto').randomBytes(8).toString('hex') });
+      res.json({ url: dsHost(cl) + '/oauth/auth?' + new URLSearchParams({ response_type: 'code', scope: 'signature extended', client_id: cl.id, redirect_uri: redirect, state, login_hint: login }).toString() }); return;
+    }
+    const t = await dsTok(login); if (!t) { res.status(412).json({ error: 'Connect your DocuSign account in Settings first', code: 'not_connected' }); return; }
+    const envId = String(b.envelopeId || '').replace(/[^a-f0-9-]/gi, '');
+    if (op === 'create') {
+      const S = (Array.isArray(b.signers) ? b.signers : []).slice(0, 12).filter(s => s && s.email && s.name).map((s, i) => ({ recipientId: String(s.id || i + 1).replace(/\D/g, '') || String(i + 1), name: String(s.name).slice(0, 100), email: String(s.email).trim().slice(0, 100), routingOrder: String(+s.order || 1) }));
+      if (!S.length) { res.status(400).json({ error: 'Nobody to send it to' }); return; }
+      const j = await dsCall(t, 'POST', '/envelopes', { emailSubject: String(b.subject || 'Please sign').slice(0, 100), emailBlurb: String(b.message || '').slice(0, 9000), status: 'created', recipients: { signers: S } });
+      res.json({ envelopeId: j.envelopeId }); return;
+    }
+    if (!envId) { res.status(400).json({ error: 'Which envelope?' }); return; }
+    if (op === 'doc') {
+      const docId = String(+b.documentId || 0); if (docId === '0' || typeof b.data !== 'string' || !b.data) { res.status(400).json({ error: 'No document' }); return; }
+      await dsCall(t, 'PUT', '/envelopes/' + envId + '/documents', { documents: [{ documentId: docId, name: String(b.name || 'Document').slice(0, 100), fileExtension: 'pdf', order: docId, documentBase64: b.data }] });
+      const by = {}; (Array.isArray(b.tabs) ? b.tabs : []).slice(0, 400).forEach(f => { const rid = String(f.rid || '').replace(/\D/g, ''); if (!rid) return; const k = f.t === 'sign' ? 'signHereTabs' : f.t === 'date' ? 'dateSignedTabs' : f.t === 'init' ? 'initialHereTabs' : ''; if (!k) return;
+        const tab = { documentId: docId, pageNumber: String(Math.max(1, +f.p || 1)), xPosition: String(Math.max(0, Math.round(+f.x || 0))), yPosition: String(Math.max(0, Math.round(+f.y || 0))) }; if (f.scale && k !== 'dateSignedTabs') tab.scaleValue = String(f.scale); if (k === 'dateSignedTabs') { tab.font = 'helvetica'; tab.fontSize = 'size9'; }
+        ((by[rid] = by[rid] || {})[k] = by[rid][k] || []).push(tab); });
+      let n = 0; for (const rid of Object.keys(by)) { await dsCall(t, 'POST', '/envelopes/' + envId + '/recipients/' + rid + '/tabs', by[rid]); n += Object.values(by[rid]).reduce((a, x) => a + x.length, 0); }
+      res.json({ ok: true, tabs: n }); return;
+    }
+    if (op === 'view') { const j = await dsCall(t, 'POST', '/envelopes/' + envId + '/views/sender', { returnUrl: 'https://' + G_HOSTS[0] + '/' }); res.json({ url: j.url }); return; }
+    res.status(400).json({ error: 'Unknown request' });
+  } catch (e) { console.error('dsApi', (e && e.ds) || '', String(e && e.message || e).slice(0, 200)); res.status(e && e.ds ? 502 : 500).json({ error: e && e.ds ? 'DocuSign: ' + String(e.message).slice(0, 300) : 'The DocuSign request failed on the server', code: (e && e.ds) || '' }); }
+});
+
 exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
   try {
     if (req.method === 'GET' && /\/api\/gcb\/?$/.test(String(req.path || req.url || '').split('?')[0])) { await gCallback(req, res); return; }
