@@ -830,3 +830,28 @@ window.tcdPush = {
   },
   async test() { const reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js') || await navigator.serviceWorker.register('/firebase-messaging-sw.js'); await reg.showNotification('TC Desk', { body: 'Notifications are working on this computer.', icon: '/icon-192.png' }) }
 };
+
+/* ---------- AI reading with the team's own key. The key stays on the server; this only sends what is to be read.
+   Same shape the contract reader already uses on claude.ai (limits, json), so the app treats both alike.
+   Called at the function's own address: a reading can take longer than the 60 seconds a hosting rewrite allows. ---------- */
+const AI_URL = 'https://us-west2-' + fbApp.options.projectId + '.cloudfunctions.net/aiApi';
+const aiCall = async body => {
+  const u = auth.currentUser; if (!u) throw new Error('Sign in first');
+  const r = await fetch(AI_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + await u.getIdToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let j = {}; try { j = await r.json() } catch (e) {}
+  if (!r.ok) { const er = new Error(j.error || ('AI reading failed (' + r.status + ')')); er.code = j.code || ''; throw er }
+  return j;
+};
+const aiB64 = bl => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).replace(/^data:[^,]*,/, '')); fr.onerror = no; fr.readAsDataURL(bl) });
+let aiSt = { at: 0, v: null };
+const aiBody = async (prompt, opts, json) => {
+  const images = []; for (const im of ((opts && opts.images) || []).slice(0, 20)) { if (im instanceof Blob) images.push({ media_type: im.type || 'image/jpeg', data: await aiB64(im) }) }
+  const pdfs = []; for (const f of ((opts && opts.pdfs) || []).slice(0, 4)) { if (f instanceof Blob) pdfs.push({ data: await aiB64(f) }) }
+  const b = { prompt: String(prompt || ''), images, pdfs }; if (json) b.json = 1; if (opts && opts.max) b.max = opts.max; if (opts && opts.system) b.system = opts.system; return b;
+};
+window.tcdAI = {
+  async status(force) { if (!force && aiSt.v && Date.now() - aiSt.at < 60000) return aiSt.v; const v = await aiCall({ status: 1 }); aiSt = { at: Date.now(), v }; return v },
+  async limits() { return { images: true, pdfs: true } },
+  async json(prompt, opts) { const j = await aiCall(await aiBody(prompt, opts, true)); aiSt.at = 0; return j.json },
+  async text(prompt, opts) { const j = await aiCall(await aiBody(prompt, opts, false)); aiSt.at = 0; return j.text || '' }
+};

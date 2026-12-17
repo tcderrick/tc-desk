@@ -1458,6 +1458,62 @@ async function snoozeSweep() {
 /* Email tab: read (and send from) the signed-in teammate's own Gmail through the server, so it works on every device
    without a Google sign-in in the browser that runs out every hour. Only your own mailbox, only these read paths. */
 const MAIL_OK = /^(labels(\/[\w-]+)?|threads\?[^#\s]*|threads\/[\w]+(\?[^#\s]*)?|messages\?[^#\s]*|messages\/[\w]+(\?[^#\s]*)?|messages\/[\w]+\/attachments\/[\w-]+)$/;
+/* ---------- AI reading on the hosted site, with the team's own Claude API key.
+   The key lives only in srv/aikey = { key, model?, daily? } (server-only; the app can never read it).
+   Off until that doc exists. Team members only. Nothing that is sent or returned is written to the logs. ---------- */
+let _aik = { at: 0, v: null };
+async function aiCfg() {
+  if (Date.now() - _aik.at < 2 * 60e3) return _aik.v;
+  let v = null; try { const d = (await db.doc('srv/aikey').get()).data(); if (d && d.key) v = { key: String(d.key).trim(), model: String(d.model || 'claude-sonnet-5-5').trim(), daily: Math.max(1, Math.min(5000, +d.daily || 200)) }; } catch (e) {}
+  _aik = { at: Date.now(), v }; return v;
+}
+const aiDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+async function aiUsed() { try { const d = (await db.doc('srv/aiuse').get()).data() || {}; return d.day === aiDay() ? (+d.n || 0) : 0; } catch (e) { return 0; } }
+async function aiCount(daily) {
+  const ref = db.doc('srv/aiuse'); const day = aiDay();
+  return db.runTransaction(async t => { const d = (await t.get(ref)).data() || {}; const n = d.day === day ? (+d.n || 0) : 0; if (n >= daily) return false; t.set(ref, { day, n: n + 1, at: Date.now() }); return true; });
+}
+function aiJson(text) {
+  let s = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try { return JSON.parse(s); } catch (e) {}
+  const a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch (e) {} }
+  const c = s.indexOf('['), d = s.lastIndexOf(']'); if (c >= 0 && d > c) { try { return JSON.parse(s.slice(c, d + 1)); } catch (e) {} }
+  return null;
+}
+exports.aiApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.map(h => 'https://' + h) }, async (req, res) => {
+  try {
+    if (req.method !== 'POST') { res.status(405).json({ error: 'POST only' }); return; }
+    const m = /^Bearer (.+)$/.exec(req.get('Authorization') || ''); if (!m) { res.status(401).json({ error: 'Not signed in' }); return; }
+    let who; try { who = await admin.auth().verifyIdToken(m[1]); } catch (e) { res.status(401).json({ error: 'Sign-in expired' }); return; }
+    const login = String(who.email || '').toLowerCase();
+    if (!login || !(await isTeam(login))) { res.status(403).json({ error: 'Only the team can use AI reading' }); return; }
+    const cfg = await aiCfg(); const b = req.body || {};
+    if (b.status) { res.json({ ready: !!cfg, used: cfg ? await aiUsed() : 0, daily: cfg ? cfg.daily : 0, model: cfg ? cfg.model : '' }); return; }
+    if (!cfg) { res.status(400).json({ error: 'AI reading is not switched on yet', code: 'no_key' }); return; }
+    const prompt = String(b.prompt || '').slice(0, 600000); if (!prompt.trim()) { res.status(400).json({ error: 'Nothing to read' }); return; }
+    const content = [];
+    (Array.isArray(b.images) ? b.images : []).slice(0, 20).forEach(im => { if (!im || typeof im.data !== 'string' || im.data.length > 7e6) return; const mt = /^image\/(jpeg|png|gif|webp)$/.test(im.media_type || '') ? im.media_type : 'image/jpeg'; content.push({ type: 'image', source: { type: 'base64', media_type: mt, data: im.data } }); });
+    (Array.isArray(b.pdfs) ? b.pdfs : []).slice(0, 4).forEach(p => { if (!p || typeof p.data !== 'string' || p.data.length > 24e6) return; content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: p.data } }); });
+    content.push({ type: 'text', text: prompt });
+    if (!(await aiCount(cfg.daily))) { res.status(429).json({ error: 'The daily limit for AI reading (' + cfg.daily + ') is used up. It starts over at midnight.', code: 'rate_limited' }); return; }
+    const body = { model: cfg.model, max_tokens: Math.max(500, Math.min(16000, +b.max || 8000)), messages: [{ role: 'user', content }] };
+    if (b.system) body.system = String(b.system).slice(0, 20000);
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': cfg.key, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) {
+      const et = (j && j.error && j.error.type) || '';
+      console.warn('ai upstream', r.status, et);
+      if (r.status === 401 || r.status === 403) { res.status(502).json({ error: 'The AI key was not accepted. Check the key in the server settings.', code: 'bad_key' }); return; }
+      if (r.status === 429 || r.status >= 500) { res.status(503).json({ error: 'The AI service is overloaded right now (503)', code: 'busy' }); return; }
+      res.status(502).json({ error: 'The AI service could not read that' + (et ? ' (' + et + ')' : ''), code: 'upstream' }); return;
+    }
+    const text = (Array.isArray(j.content) ? j.content : []).filter(x => x && x.type === 'text').map(x => x.text || '').join('');
+    console.log('ai ok', { chars: prompt.length, images: content.length - 1, in: j.usage && j.usage.input_tokens, out: j.usage && j.usage.output_tokens });
+    if (b.json) { const o = aiJson(text); if (o == null) { res.status(502).json({ error: 'The AI answer was not in the expected format. Try again.', code: 'format' }); return; } res.json({ json: o }); return; }
+    res.json({ text });
+  } catch (e) { console.error('aiApi', String(e && e.message || e)); res.status(500).json({ error: 'AI reading failed on the server' }); }
+});
+
 exports.mailApi = onRequest({ memory: '512MiB', timeoutSeconds: 120 }, async (req, res) => {
   try {
     if (req.method === 'GET' && /\/api\/gcb\/?$/.test(String(req.path || req.url || '').split('?')[0])) { await gCallback(req, res); return; }
