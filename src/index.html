@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:72}
+:root{--cssv:73}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1578,6 +1578,18 @@ html.pktlock,html.pktlock body{overflow:hidden}
 .pktwho button{border:1px solid transparent;border-radius:6px;font:600 11px/1 inherit;padding:5px 7px;cursor:pointer;color:#101828;opacity:.75}
 .pktwho button:hover{opacity:1}.pktwho button.on{opacity:1;border-color:#101828;box-shadow:inset 0 0 0 1px #101828}
 .pktwho button.r-b1{background:rgba(253,224,71,.6)}.pktwho button.r-b2{background:rgba(253,186,116,.65)}.pktwho button.r-s1{background:rgba(147,197,253,.65)}.pktwho button.r-s2{background:rgba(196,181,253,.7)}.pktwho button.r-la{background:rgba(134,239,172,.7)}.pktwho button.r-ba{background:rgba(249,168,212,.7)}
+html.pcfitm .pmain .ptgrid{flex:1 1 0;min-height:0;display:flex!important;flex-direction:column;gap:6px;margin-top:4px;overflow:hidden}
+html.pcfitm .pmain .ptgrid>*{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+html.pcfitm .pmain .ptlist{flex:none;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;max-height:none;padding:2px 0 4px;border:0;background:none;-webkit-overflow-scrolling:touch}
+html.pcfitm .pmain .ptlist .fmi{flex:none;width:auto;min-width:118px;max-width:200px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;margin:0}
+html.pcfitm .pmain .ptlist .fmi>.fms:nth-child(3){display:none}
+html.pcfitm .pmain .ptlist .fmi .fmf,html.pcfitm .pmain .ptlist .fmi .fms{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+html.pcfitm .pmain .ptbody{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:8px 10px;overflow:hidden}
+html.pcfitm .pmain .ptbody>.row{flex:none}
+html.pcfitm .pmain .ptmsgs{flex:1 1 0;min-height:0;max-height:none;margin:6px 0}
+html.pcfitm .pmain .fmcin{flex:none}
+html.pcfitm .pmain .fmcin textarea{min-height:44px;height:48px}
+html.pcfitm.pckb .pmain .ptlist{display:none}
 /*DARK*/
 
 
