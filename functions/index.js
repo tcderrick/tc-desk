@@ -1113,7 +1113,7 @@ async function chatDriveDaily(cfg) {
     const folder = await chatFolder(tok); const dom = box.split('@')[1] || '';
     // 1) clear copies brought back for previews more than a day ago
     const old = await db.collection('drvget').where('at', '<', Date.now() - 864e5).get();
-    for (const d of old.docs) { const r = dec(d.data()); const pre = r.kind === 'fm' ? `fmatt/${r.msg}_${r.k != null ? r.k : r.i}_` : `chatatt/${r.msg}_${r.i}_`; for (let c = 0; c < (r.n || 0); c++) await db.doc(pre + c).delete().catch(() => {}); await d.ref.delete().catch(() => {}); }
+    for (const d of old.docs) { const r = dec(d.data()); const pre = r.kind === 'pk' ? (/^sdatt\/pkt_/.test(r.pre || '') ? r.pre : 'drvget/none_') : r.kind === 'fm' ? `fmatt/${r.msg}_${r.k != null ? r.k : r.i}_` : `chatatt/${r.msg}_${r.i}_`; for (let c = 0; c < (r.n || 0); c++) await db.doc(pre + c).delete().catch(() => {}); await d.ref.delete().catch(() => {}); }
     // 2) move files older than a week
     const cut = Date.now() - CHAT_DRIVE_DAYS * 864e5;
     const sn = await db.collection('chat').where('at', '>', st.from || 0).where('at', '<', cut).get();
@@ -1180,13 +1180,55 @@ async function chatDriveDaily(cfg) {
       if (fs.size >= 300) fmDone = false;
     } catch (e) { fmDone = false; console.warn('mail drive step', e.message); await ref.set({ fmErr: String(e.message || e).slice(0, 200) }, { merge: true }); }
     if (!fmDone) finished = finished && false;
-    const patch = { run: 0, lastAt: Date.now(), lastMoved: moved, lastFailed: failed, lastErr: '', force: false, from: firstLeft ? firstLeft - 1 : cut, fmFrom, fmMoved, fmFailed, fmAt: Date.now() };
+    // 4) disclosure packet files older than three weeks: same folder per deal. pktq/<deal>_<n> says where the pieces are.
+    let pkMoved = 0, pkFailed = 0, pkDone = true;
+    try {
+      const ps = await db.collection('pktq').where('mv', '==', 0).get();
+      for (const doc of ps.docs) {
+        const q = dec(doc.data()); if (!(q.at < cut) || !q.txId || !(q.n > 0) || q.driveId) continue;
+        if (Date.now() - t0 > 200e3) { pkDone = false; break; }
+        try {
+          const pre = `sdatt/pkt_${q.txId}_${q.ix}_`;
+          let data = ''; for (let c = 0; c < q.n; c++) { const p = await db.doc(pre + c).get(); if (!p.exists) { data = ''; break; } data += dec(p.data()).d || ''; }
+          if (!data) { await doc.ref.set({ mv: 2 }, { merge: true }); continue; } // nothing stored to move
+          if (!(q.txId in txCache)) { const tx = await txFor(q.txId); txCache[q.txId] = ((tx && tx.f) || {}).address || ''; }
+          let df = folder; try { df = await dealFolder(q.txId, txCache[q.txId]); } catch (e) { console.warn('packet drive folder', e.message); }
+          const name = (df === folder && txCache[q.txId] ? txCache[q.txId] + ' · ' : '') + (q.name || 'document.pdf'); const bnd = 'tcp' + Date.now() + pkMoved;
+          const buf = Buffer.from(data, 'base64');
+          const body = Buffer.concat([Buffer.from(`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [df], description: 'Disclosure packet document from TC Desk' })}\r\n--${bnd}\r\nContent-Type: application/pdf\r\n\r\n`), buf, Buffer.from(`\r\n--${bnd}--`)]);
+          const up = await drive(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,size', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bnd }, body });
+          if (!(up && up.id && (!up.size || Math.abs(+up.size - buf.length) < 2))) { pkFailed++; continue; } // only count it when Drive holds every byte
+          if (dom) { try { await drive(tok, `files/${up.id}/permissions?sendNotificationEmail=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'domain', domain: dom, role: 'reader' }) }); } catch (e) { console.warn('packet drive share', e.message); } }
+          await doc.ref.set({ mv: 1, driveId: up.id, driveLink: up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`, driveAt: Date.now() }, { merge: true });
+          for (let c = 0; c < q.n; c++) await db.doc(pre + c).delete().catch(() => {});
+          pkMoved++;
+        } catch (e) { pkFailed++; console.warn('packet drive', doc.id, e.message); }
+      }
+    } catch (e) { pkDone = false; console.warn('packet drive step', e.message); }
+    if (!pkDone) finished = false;
+    const patch = { run: 0, lastAt: Date.now(), lastMoved: moved, lastFailed: failed, lastErr: '', force: false, from: firstLeft ? firstLeft - 1 : cut, fmFrom, fmMoved, fmFailed, fmAt: Date.now(), pkMoved, pkFailed };
     if (finished) patch.lastDay = now.day;
     await ref.set(patch, { merge: true });
   } catch (e) { await ref.set({ run: 0, lastErr: e.message || String(e), lastDay: now.day, force: false }, { merge: true }); }
 }
 exports.drvGet = onDocumentCreated({ document: 'drvget/{id}', memory: '1GiB', timeoutSeconds: 120 }, async ev => {
   const r = ev.data && dec(ev.data.data()); if (!r) return; const ref = ev.data.ref;
+  if (r.kind === 'pk') {
+    try {
+      const qs = await db.doc('pktq/' + r.msg).get(); if (!qs.exists) throw new Error('That file is gone');
+      const q = dec(qs.data()); if (!q.driveId) throw new Error('That file is not in Google Drive');
+      const pre = `sdatt/pkt_${q.txId}_${q.ix}_`;
+      if ((await db.doc(pre + '0').get()).exists) { await ref.set({ done: true, n: q.n, pre, at: Date.now() }, { merge: true }); return; }
+      const cfg = await setting('sending'); const tok = await mailToken(mailboxOf(cfg), [DRIVE_SCOPE]);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${q.driveId}?alt=media`, { headers: { Authorization: 'Bearer ' + tok } });
+      if (!res.ok) throw new Error(res.status === 404 ? 'The file was deleted from Google Drive' : 'Google Drive said ' + res.status);
+      const d = Buffer.from(await res.arrayBuffer()).toString('base64'); const n = Math.max(1, Math.ceil(d.length / 700000));
+      for (let c = 0; c < n; c++) await db.doc(pre + c).set({ id: `pkt_${q.txId}_${q.ix}_${c}`, d: d.slice(c * 700000, (c + 1) * 700000) });
+      if (n !== q.n) await qs.ref.set({ n }, { merge: true });
+      await ref.set({ done: true, n, pre, at: Date.now() }, { merge: true });
+    } catch (e) { await ref.set({ done: true, err: String(e.message || e).slice(0, 200), at: Date.now() }, { merge: true }); }
+    return;
+  }
   if (r.kind === 'fm') {
     try {
       const ms = await db.doc('fmail/' + r.msg).get(); if (!ms.exists) throw new Error('That email is gone');
