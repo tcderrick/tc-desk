@@ -266,13 +266,16 @@ async function getOutAtt(o) {
   }
   return files;
 }
+// "Send now" emails carry the sender's computer clock. A clock a few seconds fast used to look like a send time in the future,
+// so the email sat until the 5 minute sweep. Send-now emails are treated as due when they are within two minutes.
+const dueSlack = o => (o && o.direct ? 120000 : 5000);
 async function sendDoc(ref, cfg) {
   // One send per outbox email, whatever happens to its status afterwards. A browser holding an older copy can write "queued"
   // back over "sent"; the marker in outsent/ is only ever written here, so a second send is refused and the status is put right.
   const mref = db.doc('outsent/' + ref.id);
   const claimed = await db.runTransaction(async tr => {
     const s = await tr.get(ref); if (!s.exists) return null; const o = Object.assign(dec(s.data()), { id: ref.id });
-    if (o.st !== 'queued' || !o.sendAt || o.sendAt > Date.now() + 5000) return null;
+    if (o.st !== 'queued' || !o.sendAt || o.sendAt > Date.now() + dueSlack(o)) return null;
     const mk = await tr.get(mref); const m = mk.exists ? (mk.data() || {}) : null;
     if (m && !((+o.again || 0) > (+m.at || 0))) { o.st = 'sent'; o.sentAt = m.sentAt || m.at || Date.now(); o.srv = true; delete o.err; tr.set(ref, enc(clean(o))); console.warn('outbox: refused a repeat send of', ref.id); return null; }
     o.st = 'sending'; o.sAt = Date.now(); tr.set(ref, enc(clean(o))); tr.set(mref, { at: Date.now() }); return o;
@@ -291,13 +294,13 @@ async function sendDoc(ref, cfg) {
 }
 async function sendDue(cfg) {
   const snap = await db.collection('outbox').where('st', '==', 'queued').get(); let n = 0;
-  for (const d of snap.docs) { const o = dec(d.data()); if (o.sendAt && o.sendAt <= Date.now()) { if (await sendDoc(d.ref, cfg)) n++; } }
+  for (const d of snap.docs) { const o = dec(d.data()); if (o.sendAt && o.sendAt <= Date.now() + (o.direct ? dueSlack(o) : 0)) { if (await sendDoc(d.ref, cfg)) n++; } }
   return n;
 }
 // "Send" in TC Desk drops the email in the outbox with the time set to now; this sends it within seconds.
 exports.outSend = onDocumentWritten({ document: 'outbox/{id}', memory: '512MiB', timeoutSeconds: 120 }, async ev => {
   const after = ev.data && ev.data.after; if (!after || !after.exists) return;
-  const o = dec(after.data()); if (o.st !== 'queued' || !o.sendAt || o.sendAt > Date.now() + 5000) return;
+  const o = dec(after.data()); if (o.st !== 'queued' || !o.sendAt || o.sendAt > Date.now() + dueSlack(o)) return;
   await sendDoc(after.ref);
 });
 
