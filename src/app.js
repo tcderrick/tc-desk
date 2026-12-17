@@ -1490,12 +1490,13 @@ function emoOpen(btn){if(document.getElementById('emoPick')){emoClose();return}l
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-emo]');if(b){e.preventDefault();emoOpen(b)}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('emoPick')){e.preventDefault();e.stopPropagation();emoClose()}},true);
 
-function cattPend(k){return (S._catt[k]||[]).map((f,i)=>`<span class="cattc">📎 ${esc(f.name)} <span class="mut">${catSize(f.size)}</span><button class="ib" data-act="catt-rm" data-k="${k}" data-i="${i}" title="Remove">✕</button></span>`).join('')}
+const cattFor=k=>{try{return k==='pc'?String(S.chatTx||''):k==='sum'?String((getTx()||{}).id||''):k==='pt'?String((getTx()||{}).id||'')+'|'+String(S.ptSel||''):'team'}catch(e){return ''}};
+function cattPend(k){const w=cattFor(k);return (S._catt[k]||[]).map((f,i)=>(f._for||'')!==w?'':`<span class="cattc">📎 ${esc(f.name)} <span class="mut">${catSize(f.size)}</span><button class="ib" data-act="catt-rm" data-k="${k}" data-i="${i}" title="Remove">✕</button></span>`).join('')}
 function cattShow(k){const el=document.getElementById('cattP-'+k);if(el)el.innerHTML=cattPend(k)}
-function cattAdd(k,files){[...files].forEach(f=>{if(f.size>CATT_MAX){toast(f.name+' is over 50 MB');return}S._catt[k].push(f)});cattShow(k)}
+function cattAdd(k,files){[...files].forEach(f=>{if(f.size>CATT_MAX){toast(f.name+' is over 50 MB');return}try{f._for=cattFor(k)}catch(e){}S._catt[k].push(f)});cattShow(k)}
 function ptAtts(m){return (m.atts||[]).length?`<div class="catts">${m.atts.map((a,i)=>`<button class="cattc" data-act="pchat-att" data-id="${m.id}" data-i="${i}" ${m.up?'disabled':''} title="Open ${esc(a.name)}">📎 ${esc(a.name)} <span class="mut">${m.up?chUpTxt(m):catSize(a.size)}</span></button>`).join('')}</div>`:''}
 async function pattUpload(m,F,email){const CH=700000;for(let i=0;i<F.length;i++){const d=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(new Error('Could not read '+F[i].name));r.readAsDataURL(F[i])});const n=Math.max(1,Math.ceil(d.length/CH));for(let c=0;c<n;c++){const id=m.id+'_'+i+'_'+c;await db.collection('pchatatt').doc(id).set({id,email:String(email||'').toLowerCase(),mid:m.id,d:d.slice(c*CH,(c+1)*CH)})}m.atts[i].n=n}}
-function cattTake(k){const F=S._catt[k]||[];S._catt[k]=[];cattShow(k);return F}
+function cattTake(k){const w=cattFor(k);const A=S._catt[k]||[];const F=A.filter(f=>(f._for||'')===w);S._catt[k]=A.filter(f=>(f._for||'')!==w);cattShow(k);return F}
 async function cattUpload(m,F){const CH=700000;for(let i=0;i<F.length;i++){const d=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(new Error('Could not read '+F[i].name));r.readAsDataURL(F[i])});const n=Math.max(1,Math.ceil(d.length/CH));for(let c=0;c<n;c++)await db.collection('chatatt').doc(m.id+'_'+i+'_'+c).set({id:m.id+'_'+i+'_'+c,d:d.slice(c*CH,(c+1)*CH)});m.atts[i].n=n}delete m.up}
 /* Text color: a palette like Google Docs, plus a custom color with hex or RGB. */
 const RTE_PAL=['#000000','#434343','#666666','#999999','#cccccc','#efefef','#f3f3f3','#ffffff','#ea4335','#ff9900','#ffff00','#00ff00','#00ffff','#0000ff','#9900ff','#ff00ff',
