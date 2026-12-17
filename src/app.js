@@ -1978,7 +1978,7 @@ function tkBucket(done,d){if(done)return 'done';if(!d)return 'none';const n=days
 function rowsForTx(t,dates){const out=[];const f=t.f||{};const K=kindOf(t);
   if(dates){if(K==='listing'){if(f.live_date&&['Incomplete','First Look'].includes(f.status))out.push({t,key:'L:live',label:'Go live',d:f.live_date,b:tkBucket(0,f.live_date),cd:1,ro:1});
      if(f.expiration&&f.status==='Active')out.push({t,key:'L:exp',label:'Listing expires',d:f.expiration,b:tkBucket(0,f.expiration),cd:1,ro:1})}
-   else (t.cont||[]).forEach(c=>{if(c.waived)return;const d=cwatch(t,c);if(!d)return;const done=!!c.removed;out.push({t,key:'C:'+c.id,label:c.label,d,b:tkBucket(done,d),cd:1,done})})}
+   else (t.cont||[]).forEach(c=>{if(c.waived||c.na)return;const d=cwatch(t,c);if(!d)return;const done=!!c.removed;out.push({t,key:'C:'+c.id,label:c.label,d,b:tkBucket(done,d),cd:1,done})})}
   (t.checklist||[]).forEach(i=>{if(tkWait(t,i))return;const d=i.done?(i.doneAt||''):itemDue(t,i);out.push({t,i,key:'T:'+i.id,label:i.text,d,b:tkBucket(i.done,d),done:!!i.done,who:i.who||'',par:i.par?((t.checklist.find(x=>x.id===i.par)||{}).text||''):''})});return out}
 function tkAll(){const K=S.tk.kind;return [].concat(...S.tx.filter(t=>kindOf(t)===K&&!t.vault&&t.f.status!=='Archived'&&(S.tk.closed||isOpen(t))).map(t=>rowsForTx(t,S.tk.dates||S.tk.onlyCd))).filter(r=>!S.tk.onlyCd||!r.i).filter(r=>r.b!=='done'||!r.i||(r.d&&daysTo(r.d)>=-30))}
 const BCOLS=[['up','Upcoming'],['todo','To do'],['over','Overdue'],['done','Complete']];const bcol=b=>b==='today'?'todo':b==='over'?'over':b==='done'?'done':'up';
@@ -2850,7 +2850,7 @@ function critEdStd(){if(!S.ctDraft)S.ctDraft=clone(contTpl());const R=S.ctDraft;
 /* Overdue / due-today count on the Listing tasks and Transaction tasks buttons. Each person picks how it shows (Settings → Task badges). */
 const tkbScope=()=>{const P=prefs();return P.tkbScope||(P.tkbMine?'mine':'all')};
 function tkBadgeCounts(k){const P=prefs();const me0=String(P.me||'').toLowerCase();const key=k+'|'+me0+'|'+today();const C=S._tkbC=S._tkbC||{};const c=C[key];if(c&&Date.now()-c.at<4000)return c;const o={od:0,td:0,mod:0,mtd:0,at:Date.now()};
- try{S.tx.filter(t=>kindOf(t)===k&&!t.vault&&t.f.status!=='Archived'&&isOpen(t)).forEach(t=>rowsForTx(t,true).forEach(r=>{if(r.done||(r.b!=='over'&&r.b!=='today'))return;const w=String(r.who||'').toLowerCase();const mine=!!me0&&(w===me0||w==='*');if(r.b==='over'){o.od++;if(mine)o.mod++}else{o.td++;if(mine)o.mtd++}}))}catch(e){}
+ try{S.tx.filter(t=>kindOf(t)===k&&!t.vault&&t.f.status!=='Archived'&&isOpen(t)).forEach(t=>rowsForTx(t,true).forEach(r=>{if(r.done||(r.b!=='over'&&r.b!=='today'))return;if(r.cd&&r.key&&r.key[0]==='C'){const c9=(t.cont||[]).find(x=>x.id===r.key.slice(2));try{if(c9&&(c9.na||(typeof cdaTwin==='function'&&cdaTwin(t,c9))))return}catch(e){}}const w=String(r.who||'').toLowerCase();const mine=!!me0&&(w===me0||w==='*');if(r.b==='over'){o.od++;if(mine)o.mod++}else{o.td++;if(mine)o.mtd++}}))}catch(e){}
  return C[key]=o}
 /* each deal's own overdue / due-today task count on its card in Transactions and Listings (follows Settings → Task badges) */
 /* the card's notices in fixed lanes, so each kind sits in the same spot on every card:
