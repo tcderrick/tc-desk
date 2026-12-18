@@ -1654,6 +1654,8 @@ exports.dsApi = onRequest({ memory: '1GiB', timeoutSeconds: 300, cors: G_HOSTS.m
       let n = 0; for (const rid of Object.keys(by)) { await dsCall(t, 'POST', '/envelopes/' + envId + '/recipients/' + rid + '/tabs', by[rid]); n += Object.values(by[rid]).reduce((a, x) => a + x.length, 0); }
       res.json({ ok: true, tabs: n }); return;
     }
+    /* where an envelope stands: created (still a draft), sent, delivered, completed, voided */
+    if (op === 'env') { try { const j = await dsCall(t, 'GET', '/envelopes/' + envId); res.json({ status: String(j.status || ''), sent: j.sentDateTime || '', done: j.completedDateTime || '' }); } catch (e) { if (/ENVELOPE_DOES_NOT_EXIST|404|not found/i.test(String(e.ds || '') + ' ' + String(e.message || ''))) res.json({ status: 'notfound' }); else throw e; } return; }
     if (op === 'view') { const j = await dsCall(t, 'POST', '/envelopes/' + envId + '/views/sender', { returnUrl: 'https://' + G_HOSTS[0] + '/' }); res.json({ url: j.url }); return; }
     res.status(400).json({ error: 'Unknown request' });
   } catch (e) { console.error('dsApi', (e && e.ds) || '', String(e && e.message || e).slice(0, 200)); res.status(e && e.ds ? 502 : 500).json({ error: e && e.ds ? 'DocuSign: ' + String(e.message).slice(0, 300) : 'The DocuSign request failed on the server', code: (e && e.ds) || '' }); }
