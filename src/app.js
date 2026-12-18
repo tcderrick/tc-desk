@@ -2294,8 +2294,17 @@ const pktBlank=t=>/^_{2,}$/.test(t.t);
 const pktIsRole=(t,R)=>String(t||'').split('/').some(x=>R.test(pktNorm(x)));
 const PKT_FILL=/^(or|tenant|tenants|housing|provider|landlord|signature|buyer|buyers|seller|sellers)$/;
 const PKT_SZ={sign:[100,24],date:[62,14],init:[30,18],name:[120,14],text:[130,16],chk:[12,12],rpa:[70,14],co:[160,14],pn:[220,14]};
+/* the lines drawn on a page (not typed as underscores): every horizontal stroke, joined up when a line is drawn in short pieces.
+   fn/args: the page's operator list from pdf.js, OPS its operator codes, vt the viewport transform. Each rule: {x0,x1,y}, y from the top. */
+function pktRules(fn,args,OPS,vt){const raw=[];let m=[1,0,0,1,0,0];const st=[];const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];const ap=(t,x,y)=>[t[0]*x+t[2]*y+t[4],t[1]*x+t[3]*y+t[5]];
+ for(let i=0;i<fn.length;i++){const f=fn[i],a=args[i];try{
+  if(f===OPS.save)st.push(m);else if(f===OPS.restore){if(st.length)m=st.pop()}else if(f===OPS.transform)m=mul(m,a);
+  else if(f===OPS.paintFormXObjectBegin){st.push(m);if(a&&a[0]&&a[0].length===6)m=mul(m,a[0])}else if(f===OPS.paintFormXObjectEnd){if(st.length)m=st.pop()}
+  else if(f===OPS.constructPath){const mm=a&&a[2];if(!mm||mm.length<4)continue;const u=ap(m,mm[0],mm[2]),v=ap(m,mm[1],mm[3]);const p0=ap(vt,u[0],u[1]),p1=ap(vt,v[0],v[1]);const x0=Math.min(p0[0],p1[0]),x1=Math.max(p0[0],p1[0]),y0=Math.min(p0[1],p1[1]),y1=Math.max(p0[1],p1[1]);if(y1-y0<=1.6&&x1-x0>=3)raw.push({x0,x1,y:(y0+y1)/2})}}catch(e){}}
+ raw.sort((a,b)=>Math.round(a.y*2)-Math.round(b.y*2)||a.x0-b.x0);const out=[];raw.forEach(r=>{const l=out[out.length-1];if(l&&Math.abs(l.y-r.y)<=.8&&r.x0<=l.x1+2)l.x1=Math.max(l.x1,r.x1);else out.push({x0:r.x0,x1:r.x1,y:r.y})});
+ return out.filter(r=>r.x1-r.x0>=40).map(r=>({x0:Math.round(r.x0),x1:Math.round(r.x1),y:Math.round(r.y*10)/10}))}
 /* one page → the fields for one side. Each field: {t:'sign'|'date'|'init', s:0|1, x, y, w, h} with x,y the top left corner */
-function pktPageTags(items,side,pw,ph){const R=PKT_ROLE[side]||PKT_ROLE.buyer;const out=[];let n=0,lastY=-99;const L=pktLines(pktTokens(items));
+function pktPageTags(items,side,pw,ph,rules){const R=PKT_ROLE[side]||PKT_ROLE.buyer;const out=[];let n=0,lastY=-99;const L=pktLines(pktTokens(items));
  const put=(t,s,x,base)=>{const z=PKT_SZ[t];const f={t,s,x:Math.round(Math.max(2,Math.min((pw||612)-z[0]-2,x))),y:Math.round(Math.max(2,base-z[1]+2)),w:z[0],h:z[1]};if(!out.some(o=>o.t===f.t&&Math.abs(o.x-f.x)<14&&Math.abs(o.y-f.y)<9))out.push(f)};
  L.forEach(l=>{const T=l.t;for(let i=0;i<T.length;i++){if(!pktIsRole(T[i].t,R))continue;
    /* initials: "Buyer's Initials ____ / ____" */
@@ -2304,13 +2313,18 @@ function pktPageTags(items,side,pw,ph){const R=PKT_ROLE[side]||PKT_ROLE.buyer;co
    /* a signature line: the role word, at most a couple of words, then a long blank */
    const before=T[i-1];if(before&&!pktBlank(before)&&T[i].x0-before.x1<14&&/[a-z]/i.test(before.t))continue; /* the word sits inside a sentence */
    let j=i+1,words=0,bad=false,lastW=T[i];while(j<T.length&&!pktBlank(T[j])){const w=pktNorm(T[j].t);if(/^(date|dated)$/.test(w))break;if(!w||PKT_FILL.test(w)||String(T[j].t).split('/').every(x=>!pktNorm(x)||PKT_FILL.test(pktNorm(x)))){lastW=T[j];j++;continue}if(/^(print|printed|name|names|address|email|phone|initials|agent|broker|brokerage|representing|license|dre|by|title|and|is|has|to|the|a|of|acknowledges|acknowledge|agrees|shall|may|will|in|which|referred|as)$/.test(w)){bad=true;break}words++;if(words>2){bad=true;break}lastW=T[j];j++}
-   if(bad)continue;let sx=null,base=l.y;
+   if(bad)continue;let sx=null,base=l.y,rule=null;
    if(j<T.length&&pktBlank(T[j])&&T[j].x1-T[j].x0>=55)sx=T[j].x0+3;
-   else if(j<T.length&&/^(date|dated)$/.test(pktNorm(T[j].t))&&T[j].x0-lastW.x1>=110&&words===0){sx=T[i].x0+2;base=l.y-11} /* the line is drawn and the words sit under it */
+   else if(j<T.length&&/^(date|dated)$/.test(pktNorm(T[j].t))&&T[j].x0-lastW.x1>=110&&words===0){
+    /* the line is drawn. With the page's strokes known: a stroke level with the words means they sit on the line, one above means they sit under it */
+    const on=(rules||[]).filter(r=>r.y>=l.y-3&&r.y<=l.y+5&&r.x0>=lastW.x1-6&&r.x0<T[j].x0&&r.x1-r.x0>=55).sort((a,b)=>a.x0-b.x0)[0];
+    if(on){sx=on.x0+3;rule=on}else{sx=T[i].x0+2;base=l.y-11}}
    if(sx==null)continue;
    const s=Math.abs(l.y-lastY)<=40?n%2:0;if(Math.abs(l.y-lastY)>40)n=0;put('sign',s,sx,base);n++;lastY=l.y;
+   /* another drawn line just above: keep the box under it */
+   if(rule){const up=(rules||[]).filter(r=>r.y<rule.y-6&&r.y>rule.y-26&&r.x0<rule.x0+90&&r.x1>rule.x0+10).sort((p,q)=>q.y-p.y)[0];const f=out[out.length-1];if(up&&f&&f.t==='sign'){const h=Math.max(12,Math.round(rule.y-up.y-3));if(h<f.h){const bt=f.y+f.h;f.h=h;f.y=bt-h}}}
    /* a long line has room for the printed name beside the signature */
-   if(base===l.y&&j<T.length&&pktBlank(T[j])&&T[j].x1-T[j].x0>=300){const nx=Math.round(T[j].x0+Math.max(118,(T[j].x1-T[j].x0)*.5));const nw=Math.round(Math.min(160,T[j].x1-nx-4));if(nw>=70)out.push({t:'name',s,x:nx,y:Math.round(base-12),w:nw,h:14})}
+   {const B=rule?[rule.x0,Math.min(rule.x1,(T[j]&&/^(date|dated)$/.test(pktNorm(T[j].t))?T[j].x0-4:rule.x1))]:(base===l.y&&j<T.length&&pktBlank(T[j])?[T[j].x0,T[j].x1]:null);if(B&&B[1]-B[0]>=300){const nw=Math.round(Math.min(170,B[1]-B[0]-124));const nx=Math.round(B[1]-nw-4);if(nw>=70)out.push({t:'name',s,x:nx,y:Math.round(base-12),w:nw,h:14})}}
    /* its date, further along the same line */
    for(let k=j;k<T.length;k++){if(/^(date|dated)$/.test(pktNorm(T[k].t))){const b=base!==l.y?T[k].x0:(T[k+1]&&pktBlank(T[k+1])?T[k+1].x0+2:T[k].x1+5);put('date',s,b,base);break}}
    break}});
@@ -2341,10 +2355,10 @@ function pktFillTags(items,pw){const out=[];pktLines(pktTokens(items)).forEach(l
 /* a stamped receipt box: a drawn line with "Sign" under its left end and "DATE" under its right end, usually two of them */
 function pktStampTags(items,pw){const out=[];pktLines(pktTokens(items)).forEach(l=>{const T=l.t;if(T.length!==2||out.length>=2)return;if(!/^(sign|signature)$/.test(pktNorm(T[0].t))||pktNorm(T[1].t)!=='date'||T[1].x0-T[0].x1<50)return;const dx=Math.round(T[1].x1-62);out.push({sx:Math.round(T[0].x0),sw:Math.max(50,Math.min(100,dx-Math.round(T[0].x0)-4)),dx,y:Math.round(l.y-13)})});if(out.length===1)out.push(Object.assign({},out[0],{y:out[0].y+35}));return out}
 /* every role on one page. r: b1 b2 (buyers), s1 s2 (sellers), la (listing agent), ba (buyer's agent) */
-function pktPageAll(items,pw,ph){const out=[];pktPageTags(items,'buyer',pw,ph).forEach(f=>{out.push({t:f.t,r:'b'+(f.s+1),x:f.x,y:f.y,w:f.w,h:f.h})});pktPageTags(items,'seller',pw,ph).forEach(f=>{out.push({t:f.t,r:'s'+(f.s+1),x:f.x,y:f.y,w:f.w,h:f.h})});pktAgentTags(items,pw,ph).forEach(f=>out.push(f));return out}
+function pktPageAll(items,pw,ph,rules){const out=[];pktPageTags(items,'buyer',pw,ph,rules).forEach(f=>{out.push({t:f.t,r:'b'+(f.s+1),x:f.x,y:f.y,w:f.w,h:f.h})});pktPageTags(items,'seller',pw,ph,rules).forEach(f=>{out.push({t:f.t,r:'s'+(f.s+1),x:f.x,y:f.y,w:f.w,h:f.h})});pktAgentTags(items,pw,ph).forEach(f=>out.push(f));return out}
 /* a whole document → fields per page. pages: [{items,w,h}].
    A side with no line of its own acknowledges on the first page instead (fb:1): buyers bottom right, sellers bottom left. */
-function pktDocTags(pages,name){const tags=[];pages.forEach((p,i)=>{pktPageAll(p.items,p.w,p.h).forEach(f=>tags.push(Object.assign({p:i+1},f)));if(i<3)pktFillTags(p.items,p.w).forEach(f=>tags.push(Object.assign({p:i+1},f)))});
+function pktDocTags(pages,name){const tags=[];pages.forEach((p,i)=>{pktPageAll(p.items,p.w,p.h,p.rules).forEach(f=>tags.push(Object.assign({p:i+1},f)));if(i<3)pktFillTags(p.items,p.w).forEach(f=>tags.push(Object.assign({p:i+1},f)))});
  const booklet=/booklet|homeowner.?s guide(?!.*signature)|earthquake safety/i.test(name||'')&&pages.length>12;const p=pages[0]||{w:612,h:792};
  /* only documents with no buyer or seller line at all */
  const lined=tags.some(f=>f.t==='sign'&&/^[bs][12]$/.test(f.r));let stamp=null,sp=0;if(!lined)for(let i=0;i<Math.min(pages.length,3)&&!stamp;i++){const z=pktStampTags(pages[i].items,pages[i].w);if(z.length){stamp=z;sp=i+1}}
@@ -2380,7 +2394,8 @@ async function pktRead(blob,name){if(typeof pdfjsLib==='undefined')throw new Err
  try{for(let i=1;i<=N;i++){const pg=await pdf.getPage(i);const vp=pg.getViewport({scale:1});let items=[];
    if(N<=60||i<=40||i>N-5){const tc=await pg.getTextContent();items=tc.items.filter(x=>x.str).map(it=>{const q=vp.convertToViewportPoint(it.transform[4],it.transform[5]);return {str:it.str,x:q[0],y:q[1],w:it.width,h:it.height}});
     if(i===1)items.forEach(it=>{const s=it.str.trim();if(it.h>th&&s.replace(/[^a-z]/gi,'').length>=6&&it.y<vp.height*.45){th=it.h;title=s}})}
-   pages.push({items,w:vp.width,h:vp.height})}}finally{try{pdf.destroy()}catch(e){}}
+   let rules=[];if(items.length&&/\b(buyer|seller|tenant|landlord)\b/i.test(items.map(x=>x.str).join(' '))){try{const ol=await pg.getOperatorList();rules=pktRules(ol.fnArray,ol.argsArray,pdfjsLib.OPS,vp.transform)}catch(e){}}
+    pages.push({items,w:vp.width,h:vp.height,rules})}}finally{try{pdf.destroy()}catch(e){}}
  const form=pktFormOf(pages.slice(0,3).map(p=>p.items.map(x=>x.str).join(' ')).join(' '));const r=pktDocTags(pages,name);
  return {n:N,form,rule:r.booklet?'none':'',tags:r.tags,title:title.slice(0,80),scan:!pages.slice(0,3).some(p=>p.items.length>5)}}
 /* ---------- Signature placements kept as templates: fix a form once in the preview, save it, and every later copy of that
