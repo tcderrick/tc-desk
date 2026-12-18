@@ -57,3 +57,36 @@ for at,o,ct,ut in rows[:45]:
     t=datetime.datetime.utcfromtimestamp(at/1000).strftime('%m-%d %H:%M:%S')
     print(t,'by',who.ljust(9),'st',str(o.get('st')).ljust(7),'direct' if o.get('direct') else 'sched ','| client clock minus server at creation: %+6.0fs'%((at-ct)/1000),'| sendAt-at %5.0fs'%((sendAt-at)/1000 if sendAt else 0),'| picked up after %6.0fs'%((sAt-ct)/1000) if sAt else '| not picked up','| sent after %6.0fs'%((sent-ct)/1000) if sent else '', '| atts',len(o.get('att') or []) if isinstance(o.get('att'),list) else '?')
 " 2>&1 | cut -c1-260 || true
+echo "--- packet files: saved for the team or still on one computer ---"
+curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/transactions?pageSize=300" | python3 -c "
+import json,sys
+J=json.load(sys.stdin)
+def walk(v):
+    if 'stringValue' in v: return v['stringValue']
+    if 'integerValue' in v: return int(v['integerValue'])
+    if 'doubleValue' in v: return v['doubleValue']
+    if 'booleanValue' in v: return v['booleanValue']
+    if 'mapValue' in v: return {k:walk(x) for k,x in v['mapValue'].get('fields',{}).items()}
+    if 'arrayValue' in v: return [walk(x) for x in v['arrayValue'].get('values',[])]
+    return None
+n=0
+for d in J.get('documents',[]):
+    o={k:walk(v) for k,v in d.get('fields',{}).items()}
+    for k,v in list(o.items()):
+        if isinstance(v,str) and v[:1]=='{' and '\"pkt\"' in v:
+            try: o.update(json.loads(v))
+            except Exception: pass
+    p=o.get('pkt')
+    if not isinstance(p,dict) or not p.get('docs'): continue
+    D=p['docs']; n+=1
+    sh=sum(1 for x in D if x.get('sh')); er=sum(1 for x in D if x.get('shErr')); big=sum(1 for x in D if (x.get('size') or 0)>45*1048576)
+    by={}
+    for x in D:
+        b=str(x.get('by') or '?')[:2]; by[b]=by.get(b,0)+1
+    ad=str((o.get('f') or {}).get('address') or '?')[:4]
+    print('deal',ad+'..','docs',len(D),'| saved for team',sh,'| failed to save',er,'| too large',big,'| waiting on the uploader',len(D)-sh-er,'| added by',by,'| edited',sum(1 for x in D if x.get('edited')))
+print('deals with a packet',n,'of',len(J.get('documents',[])))
+" 2>&1 | cut -c1-240 || true
+curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pktq?pageSize=300" | python3 -c "
+import json,sys
+J=json.load(sys.stdin);print('team file index entries',len(J.get('documents',[])),J.get('error',{}).get('message',''))" 2>&1 || true
