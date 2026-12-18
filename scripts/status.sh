@@ -51,12 +51,12 @@ print('docs',len(J.get('documents',[])),'with times',len(rows),'| sample keys',s
 def n(x):
     try: return float(x)
     except Exception: return 0
-for at,o,ct,ut in rows[:45]:
+for at,o,ct,ut in rows[:30]:
     by=str(o.get('by') or '?'); who=(by[:1]+'*'*max(0,len(by.split('@')[0])-1))
     sAt=n(o.get('sAt')); sent=n(o.get('sentAt')); sendAt=n(o.get('sendAt'))
     t=datetime.datetime.utcfromtimestamp(at/1000).strftime('%m-%d %H:%M:%S')
-    print(t,'by',who.ljust(9),'st',str(o.get('st')).ljust(7),'direct' if o.get('direct') else 'sched ','| client clock minus server at creation: %+6.0fs'%((at-ct)/1000),'| sendAt-at %5.0fs'%((sendAt-at)/1000 if sendAt else 0),'| picked up after %6.0fs'%((sAt-ct)/1000) if sAt else '| not picked up','| sent after %6.0fs'%((sent-ct)/1000) if sent else '', '| atts',len(o.get('att') or []) if isinstance(o.get('att'),list) else '?')
-" 2>&1 | cut -c1-260 || true
+    print(t,'by',who.ljust(9),'st',str(o.get('st')).ljust(7),'direct' if o.get('direct') else 'sched ','| client clock minus server at creation: %+6.0fs'%((at-ct)/1000),'| sendAt-at %5.0fs'%((sendAt-at)/1000 if sendAt else 0),'| picked up after %6.0fs'%((sAt-ct)/1000) if sAt else '| not picked up','| sent after %6.0fs'%((sent-ct)/1000) if sent else '', '| atts',len(o.get('att') or []) if isinstance(o.get('att'),list) else '?','| JACKSON' if 'jackson' in json.dumps(o).lower() else '','| side',str(o.get('side') or o.get('kind') or ''),'| err',str(o.get('err') or o.get('error') or '')[:90])
+" 2>&1 | cut -c1-420 || true
 echo "--- packet files: saved for the team or still on one computer ---"
 curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/transactions?pageSize=300" | python3 -c "
 import json,sys
