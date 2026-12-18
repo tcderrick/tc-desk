@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:85}
+:root{--cssv:87}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1617,12 +1617,36 @@ tr.spot>td{background:rgba(23,92,211,.10)!important}
 .frzoom{position:absolute;top:8px;right:8px;z-index:3;border:1px solid rgba(16,24,40,.25);background:rgba(255,255,255,.94);color:#101828;border-radius:999px;padding:5px 11px;font:600 12px/1.2 inherit;box-shadow:0 2px 8px rgba(16,24,40,.25);cursor:pointer}
 .discneed{flex:none;min-width:50px;padding-left:8px;padding-right:8px}
 .btn.ghost.discneed.on,.btn.ghost.discneed.on:hover{background:#d92d20;border-color:#d92d20;color:#fff}
-.btn.ghost.discneed.got,.btn.ghost.discneed.got:hover{background:#12b76a;border-color:#12b76a;color:#fff}
+.btn.ghost.discneed.got,.btn.ghost.discneed.got:hover{background:rgba(22,163,74,.22);border-color:rgba(22,163,74,.5);color:#22c55e}
 .pkschip{position:fixed;left:16px;bottom:16px;z-index:60;background:#1d2330;color:#fff;padding:9px 12px;border-radius:10px;font-size:13px;display:flex;gap:10px;align-items:center;max-width:min(480px,calc(100vw - 32px));box-shadow:0 6px 18px rgba(16,24,40,.35)}
 .pkschip .ib{color:#fff;flex:none}.pkschip .btn{flex:none}
 .pksspin{width:12px;height:12px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:pksspin .8s linear infinite;flex:none}
 @keyframes pksspin{to{transform:rotate(360deg)}}
 @media (max-width:760px){.pkschip{bottom:calc(78px + env(safe-area-inset-bottom))}}
+/* checklist: one quiet green for everything that is done, whether a document covers the line or it was ticked by hand */
+.discrow .sdupck.on,.discrow .sdupck.on:disabled{background:rgba(22,163,74,.28);border-color:rgba(22,163,74,.28);color:#22c55e;opacity:1}
+/* a line that is not needed is crossed out from the checkbox to the end of the row */
+.discrow.na{position:relative}
+.discrow.na>.disct{text-decoration:none}
+.discrow.na::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1.5px solid currentColor;opacity:.45;pointer-events:none}
+.pill.req{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px rgba(22,163,74,.65)}
+.discreq{flex:none;width:auto;max-width:96px;font-size:12.5px;padding:3px 6px;border-radius:7px;background:transparent;border:1px solid transparent;color:inherit;opacity:.8;cursor:pointer}
+.discreq:hover{border-color:var(--line,#d0d5dd);opacity:1}
+.discgrp.dropline{outline:2px dashed #1570ef;outline-offset:-2px;border-radius:8px;background:rgba(21,112,239,.08)}
+.splbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(420px,1fr) minmax(360px,1fr);gap:0}
+.splleft{overflow:auto;padding:16px 18px 30px}
+.splright{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line,#d0d5dd)}
+.splbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line,#d0d5dd)}
+.splview{flex:1;overflow:auto;padding:12px;text-align:center}
+.splview canvas{box-shadow:0 1px 6px rgba(16,24,40,.25);background:#fff}
+.spltbl{width:100%;border-collapse:collapse}
+.spltbl th{text-align:left;font-size:12.5px;font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line,#d0d5dd)}
+.spltbl td{padding:5px 6px;border-bottom:1px solid var(--line,#d0d5dd);vertical-align:middle}
+.spltbl td:nth-child(1){width:40%}.spltbl td:nth-child(2),.spltbl td:nth-child(3){width:72px}.spltbl td:nth-child(5){width:30px}
+.spltbl input,.spltbl select{width:100%;min-width:0}
+.spltbl tr.bad select[data-spl="to"]{border-color:#d92d20}
+.spltbl tr.unsure input{border-style:dashed}
+@media (max-width:900px){.splbody{grid-template-columns:1fr;grid-template-rows:auto minmax(300px,1fr);overflow:auto}.splright{border-left:0;border-top:1px solid var(--line,#d0d5dd);min-height:420px}}
 /*DARK*/
 
 
