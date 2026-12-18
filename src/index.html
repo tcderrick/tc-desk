@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:84}
+:root{--cssv:85}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1618,6 +1618,11 @@ tr.spot>td{background:rgba(23,92,211,.10)!important}
 .discneed{flex:none;min-width:50px;padding-left:8px;padding-right:8px}
 .btn.ghost.discneed.on,.btn.ghost.discneed.on:hover{background:#d92d20;border-color:#d92d20;color:#fff}
 .btn.ghost.discneed.got,.btn.ghost.discneed.got:hover{background:#12b76a;border-color:#12b76a;color:#fff}
+.pkschip{position:fixed;left:16px;bottom:16px;z-index:60;background:#1d2330;color:#fff;padding:9px 12px;border-radius:10px;font-size:13px;display:flex;gap:10px;align-items:center;max-width:min(480px,calc(100vw - 32px));box-shadow:0 6px 18px rgba(16,24,40,.35)}
+.pkschip .ib{color:#fff;flex:none}.pkschip .btn{flex:none}
+.pksspin{width:12px;height:12px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:pksspin .8s linear infinite;flex:none}
+@keyframes pksspin{to{transform:rotate(360deg)}}
+@media (max-width:760px){.pkschip{bottom:calc(78px + env(safe-area-inset-bottom))}}
 /*DARK*/
 
 
