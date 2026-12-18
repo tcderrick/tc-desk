@@ -236,12 +236,8 @@ function buildMime({ from, to, cc, bcc, subject, html, text, files, replyTo }) {
   if (att.length) L.push(`--${M}--`);
   L.push(''); return L.join('\r\n');
 }
-const EM_FONTS = { Arial: 'Arial,Helvetica,sans-serif', Helvetica: 'Helvetica,Arial,sans-serif', Calibri: 'Calibri,Candara,Segoe UI,Arial,sans-serif', Verdana: 'Verdana,Geneva,sans-serif', Tahoma: 'Tahoma,Geneva,sans-serif', 'Trebuchet MS': "'Trebuchet MS',Helvetica,sans-serif", Georgia: 'Georgia,serif', 'Times New Roman': "'Times New Roman',Times,serif", Garamond: "Garamond,'Times New Roman',serif", 'Courier New': "'Courier New',Courier,monospace" };
 async function sendOne(m, byEmail, cfg) {
   const box = mailboxOf(cfg); if (!box) throw new Error('No team mailbox is set');
-  /* the team's default email font (Settings): wraps the email once, so text with no font of its own takes it */
-  { const ff = EM_FONTS[cfg.font]; const h = String(m.html || '');
-    if (ff && h.trim() && !/data-tcdfont/.test(h.slice(0, 200))) { const css = 'font-family:' + ff + ';font-size:' + Math.max(10, Math.min(20, +cfg.fontPx || 14)) + 'px'; m = Object.assign({}, m, { html: '<div data-tcdfont="1" style="' + css + '">' + h.split('font-family:Arial,sans-serif;font-size:14px').join(css) + '</div>' }); } }
   const allowed = splitList(cfg.from);
   let from = m.from || '';
   if (allowed.length) { if (!allowed.some(a => addrOf(a) === addrOf(from))) from = allowed[0]; } else from = box;
