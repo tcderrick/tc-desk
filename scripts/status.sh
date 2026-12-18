@@ -90,3 +90,26 @@ print('deals with a packet',n,'of',len(J.get('documents',[])))
 curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pktq?pageSize=300" | python3 -c "
 import json,sys
 J=json.load(sys.stdin);print('team file index entries',len(J.get('documents',[])),J.get('error',{}).get('message',''))" 2>&1 || true
+echo "--- document reminders waiting (sdq) ---"
+curl -s -H "Authorization: Bearer $T" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/sdq?pageSize=300" | python3 -c "
+import json,sys,datetime
+J=json.load(sys.stdin)
+def val(x):
+    for k in ('integerValue','doubleValue','stringValue','booleanValue'):
+        if k in x: return x[k]
+    return None
+R=[]
+for d in J.get('documents',[]):
+    o={k:val(v) for k,v in d.get('fields',{}).items()}
+    for k,v in list(o.items()):
+        if isinstance(v,str) and v[:1]=='{':
+            try: o.update(json.loads(v))
+            except Exception: pass
+    R.append((d['updateTime'],o))
+R.sort(key=lambda r:r[0],reverse=True)
+def tm(x):
+    try: return datetime.datetime.fromtimestamp(float(x)/1000,datetime.timezone.utc).strftime('%m-%d %H:%M:%S')
+    except Exception: return '-'
+for ut,o in R[:14]:
+    print('updated',ut[5:19],'| deal',str(o.get('addr') or '?')[:5]+'..','| side',o.get('side'),'| pending',o.get('pending'),'| items',len(o.get('items') or []),'| force',o.get('force'),'| asked at',tm(o.get('at')),'| last send day',o.get('last'),'| last sent at',tm(o.get('lastAt')),'| to count',len([x for x in str(o.get('to') or '').split(',') if x.strip()]),'| err',str(o.get('err') or '')[:120])
+" 2>&1 | cut -c1-330 || true
