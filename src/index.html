@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:79}
+:root{--cssv:80}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1608,6 +1608,11 @@ html.pcfitm.pckb .pmain .ptlist{display:none}
 @keyframes spotpulse{0%{box-shadow:0 0 0 0 rgba(23,92,211,.55)}60%{box-shadow:0 0 0 8px rgba(23,92,211,0)}100%{box-shadow:0 0 0 0 rgba(23,92,211,0)}}
 .spot{outline:2px solid #175cd3!important;outline-offset:-2px;background:rgba(23,92,211,.10)!important;animation:spotpulse 1.1s ease-out 3;border-radius:6px}
 tr.spot>td{background:rgba(23,92,211,.10)!important}
+.mlrow{position:relative}.mlrow .mlrdone{position:absolute;right:10px;bottom:9px;z-index:1;background:var(--card,#fff);border:1px solid var(--line,#d0d5dd);background:transparent;color:inherit;border-radius:8px;padding:3px 9px;font:600 12px/1.3 inherit;cursor:pointer;opacity:.6;white-space:nowrap}
+.mlrow:hover .mlrdone,.mlrow .mlrdone:focus-visible{opacity:1}
+.mlwrap.mlwide:not(.mlwsel) .mlrow{padding-right:96px}.mlwrap.mlwide:not(.mlwsel) .mlrow .mlrdone{bottom:auto;top:50%;transform:translateY(-50%)}
+.mlrow .mlrdone:hover{background:#079455;border-color:#079455;color:#fff;opacity:1}
+@media(max-width:760px){.mlrow .mlrdone{opacity:.9;padding:5px 10px}.mlrow .mlrdone .mlrdt{display:none}}
 /*DARK*/
 
 
