@@ -5406,6 +5406,24 @@ async function mailLoad(force,more){const M=MV();if(!window.tcdMail.readReady())
   if(tok!==M._tok)return;show();
  }catch(e){const m=e.message||String(e);M.err=e.code==='reauth'?'reauth':/quota|rate ?limit/i.test(m)?'Gmail asked TC Desk to slow down. It will try again in a minute, or click ↻.':m;if(/slow down/.test(M.err)){clearTimeout(M._retry);M._retry=setTimeout(()=>{if(S.view==='mail')mailLoad()},60e3)}}
  M.loading=0;if(S.view==='mail')renderMail();try{mailAutoFile()}catch(e){console.warn(e)}mailCounts(force);if(!more)mailFuCheck()}
+/* New mail without pressing refresh: while the Email tab is on screen, the first page of the current view is checked quietly
+   (one cheap Gmail call). Only conversations that are new or changed are read, the open email and "Load more" pages stay put. */
+async function mailQuiet(){const M=MV();if(S.view!=='mail'||document.hidden||!window.tcdMail||!window.tcdMail.readReady||!window.tcdMail.readReady()||M.loading||M._quiet)return;
+ if(['assigned','mentions','followup','snoozed','scheduled','filed'].includes(M.view))return;if(M._quietAt&&Date.now()-M._quietAt<12000)return;
+ M._quiet=1;M._quietAt=Date.now();const tok=M._tok,view=M.view,q=M.q,io=M.inOnly;const same=()=>tok===M._tok&&M.view===view&&M.q===q&&M.inOnly===io&&!M.loading;
+ try{const r=await mgGet('threads?'+mailQ());if(!same())return;const T=r.threads||[];const ids=T.map(t=>t.id);const hist={};T.forEach(t=>{hist[t.id]=t.historyId});
+  const need=ids.filter(id=>!M.th[id]||M.th[id].hid!==hist[id]);const old=M.list.slice();
+  if(!need.length&&ids.every((id,i)=>old[i]===id))return;
+  await mailPool(need,async id=>{const t=await mgGet('threads/'+id+'?format=full');if(t)M.th[t.id]=mailParse(t)},3);if(!same())return;
+  const top=ids.filter(id=>M.th[id]);const floor=top.length?Math.min(...top.map(id=>M.th[id].date||0)):0;
+  /* what was listed and is not on the first page any more: still listed when it was only pushed further down, gone when it left this view */
+  const rest=M.list.filter(id=>!top.includes(id)&&M.th[id]&&((M.th[id].date||0)<floor||id===M.sel&&!!M.comp));
+  const nl=top.concat(rest);const changed=need.length||nl.length!==old.length||nl.some((id,i)=>old[i]!==id);M.list=nl;if(!M.next&&r.nextPageToken)M.next=r.nextPageToken;
+  if(changed&&S.view==='mail'){renderMail();try{mailAutoFile()}catch(e){}try{M._cnt=0;mailCounts(true)}catch(e){}}}
+ catch(e){console.warn('mail check',e&&e.message||e)}finally{M._quiet=0}}
+setInterval(()=>{try{mailQuiet()}catch(e){}},45000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>{try{mailQuiet()}catch(e){}},400)});
+window.addEventListener('focus',()=>{setTimeout(()=>{try{mailQuiet()}catch(e){}},400)});
 /* unread counts beside each label, like Gmail (bold when something is unread) */
 async function mailCounts(force){const M=MV();if(!window.tcdMail.readReady()||M._cntBusy)return;if(!force&&document.hidden)return;if(M._cnt&&Date.now()-M._cnt<(force?30e3:300e3))return;M._cnt=Date.now();M._cntBusy=1;
  try{const ids=['INBOX'].concat((M.labels||[]).map(l=>l.id));const r=await mailPool(ids,id=>mgGet('labels/'+encodeURIComponent(id)),2);const lc={};r.forEach((x,i)=>{if(x)lc[ids[i]]=x.threadsUnread||0});M.lc=lc;mailSideRedraw()}catch(e){}finally{M._cntBusy=0}}
