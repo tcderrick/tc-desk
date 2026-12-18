@@ -607,7 +607,7 @@ exports.chatPush = onDocumentCreated({ document: 'chat/{id}', memory: '256MiB' }
   const docs = (await pushDocs('chat')).filter(x => notMe(x, m.by, m.byLogin)); if (!docs.length) return;
   const team = !m.txId || m.txId === '__team'; const addr = team ? '' : await addrOfTx(m.txId);
   await pushSend(docs, { tx: team ? '' : m.txId }, { title: '💬 ' + String(m.by || 'Team') + (team ? ' · Team chat' : addr ? ' · ' + addr : ''), body: String(m.text || '📎 Attachment').slice(0, 180), tag: 'ch-' + ev.params.id },
-    team ? `${APP_URL}/#v=chat&ct=__team` : `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=summary`);
+    team ? `${APP_URL}/#v=chat&ct=__team` : `${APP_URL}/#v=chat&ct=${encodeURIComponent(m.txId)}`);
 });
 
 // Push kinds a device only gets when it turns them on (the rest are on unless turned off).
@@ -692,9 +692,9 @@ async function dealWritten(ev, col) {
     return;
   }
   const had = new Map((b.dsign || []).map(d => [d.id, d]));
-  const link = `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=sdocs`;
   for (const d of (a.dsign || [])) {
     if (!d || !d.id) continue; const o = had.get(d.id);
+    const link = `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=sdocs&it=${encodeURIComponent(d.id)}`;
     // Only when an envelope is ready to send: added as Ready, or switched to Ready later.
     if (!o && d.st === 'ready' && Date.now() - (d.at || 0) < 10 * 60e3) {
       const docs = (await pushDocs('dsign')).filter(x => notMe(x, d.by)); if (!docs.length) continue;
@@ -843,7 +843,7 @@ async function morningPush() {
   docs.forEach(x => { (by[x.name] = by[x.name] || []).push(x); });
   for (const name of Object.keys(by)) {
     const mine = items.filter(i => !i.w || i.w === name || i.w === '*'); const od = mine.filter(i => i.d < now.day).length, td = mine.filter(i => i.d === now.day).length;
-    await pushSend(by[name], {}, { title: (now.hour < 12 ? '☀️ Good morning, ' : '📋 Daily summary, ') + name, body: od || td ? `${od} overdue · ${td} due today` : 'Nothing overdue or due today.', tag: 'mp-' + now.day }, `${APP_URL}/#v=outbox`);
+    await pushSend(by[name], {}, { title: (now.hour < 12 ? '☀️ Good morning, ' : '📋 Daily summary, ') + name, body: od || td ? `${od} overdue · ${td} due today` : 'Nothing overdue or due today.', tag: 'mp-' + now.day }, `${APP_URL}/#v=tasks&hub=1`);
   }
 }
 
@@ -2130,7 +2130,7 @@ exports.pchatIn = onDocumentCreated({ document: 'pchat/{id}', memory: '256MiB' }
   const res = await admin.messaging().sendEachForMulticast({
     tokens: docs.map(x => x.token), data: { tx: m.txId },
     webpush: { notification: { title: '💬 ' + (m.by || m.email) + (addr ? ' · ' + addr : ''), body: (String(m.text || '') || ((m.atts || []).length ? '📎 ' + m.atts.map(a => a.name).join(', ') : '')).slice(0, 180), icon: '/icon-192.png', tag: 'pc-' + m.id },
-      fcmOptions: { link: `${APP_URL}/#v=detail&tx=${encodeURIComponent(m.txId)}&tab=pchat` } }
+      fcmOptions: { link: `${APP_URL}/#v=chat&ct=${encodeURIComponent(m.txId)}&cm=portal&pe=${encodeURIComponent(String(m.email || '').toLowerCase())}` } }
   });
   res.responses.forEach((r, i) => { const c = r.error && r.error.code; if (c && /registration-token-not-registered|invalid-registration-token/.test(c)) docs[i].ref.delete().catch(() => {}); });
 });
