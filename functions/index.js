@@ -1867,6 +1867,13 @@ async function fmMsgidFill(cfg) {
   }
   await ref.set({ cur: sn.docs[sn.docs.length - 1].id }, { merge: true });
 }
+/* Send now on a documents list: the email leaves as soon as the request lands, without waiting for the five minute pass.
+   The same transaction as the timed pass marks it taken, so the two can never both send it. */
+exports.sdNow = onDocumentWritten({ document: 'sdq/{id}', memory: '512MiB', timeoutSeconds: 120 }, async ev => {
+  const af = ev.data && ev.data.after && ev.data.after.exists ? dec(ev.data.after.data()) : null;
+  if (!af || !af.force || !(af.pending > 0)) return;
+  try { const cfg = await setting('sending'); if (!mailboxOf(cfg)) return; await sdDaily(cfg, ev.params.id); } catch (e) { console.error('sdNow', e.message); }
+});
 const _cid = { v: '', at: 0 };
 exports.tick = onSchedule({ schedule: 'every 5 minutes', memory: '512MiB', timeoutSeconds: 240 }, async () => {
   const cfg = await setting('sending'); const box = mailboxOf(cfg); const p = { box, sa: SA, scopes: SCOPES.concat([DRIVE_SCOPE]).join(',') };
@@ -1975,14 +1982,19 @@ async function digestDaily(cfg) {
   await db.doc('settings/digest').set(enc(Object.assign({}, G, { lastSent: Date.now() })));
 }
 const _sdScan = {};
-async function sdDaily(cfg) {
+async function sdDaily(cfg, onlyId) {
   const now = ptParts(); const wdN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(now.wd);
   const dayDiff = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
   const BH = await setting('bizhours'); const bizDays = Array.isArray(BH.days) && BH.days.length ? BH.days : [1, 2, 3, 4, 5];
   const offToday = !bizDays.includes(wdN) || (BH.hol || []).includes(now.day);
-  if (offToday || now.hour < 6 || now.hour >= 21) { if (Date.now() - (_sdScan.at || 0) < 55 * 60e3) return; }
-  _sdScan.at = Date.now();
-  const snap = await db.collection('sdq').where('pending', '>', 0).get();
+  /* onlyId: one list whose Send now was just pressed. It goes straight out, whatever the hour. */
+  let snap;
+  if (onlyId) { const one = await db.doc('sdq/' + onlyId).get(); snap = { docs: one.exists ? [one] : [] }; }
+  else {
+    if (offToday || now.hour < 6 || now.hour >= 21) { if (Date.now() - (_sdScan.at || 0) < 55 * 60e3) return; }
+    _sdScan.at = Date.now();
+    snap = await db.collection('sdq').where('pending', '>', 0).get();
+  }
   const due = x => { if (offToday) return false;
     const days = Array.isArray(x.days) && x.days.length ? x.days : [1, 2, 3, 4, 5]; const hour = +x.hour || 9;
     if (!x.auto || !days.includes(wdN) || now.hour < hour || now.hour >= hour + 3 || x.last === now.day) return false;
