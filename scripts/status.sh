@@ -113,3 +113,15 @@ def tm(x):
 for ut,o in R[:14]:
     print('updated',ut[5:19],'| deal',str(o.get('addr') or '?')[:5]+'..','| side',o.get('side'),'| pending',o.get('pending'),'| items',len(o.get('items') or []),'| force',o.get('force'),'| asked at',tm(o.get('at')),'| last send day',o.get('last'),'| last sent at',tm(o.get('lastAt')),'| to count',len([x for x in str(o.get('to') or '').split(',') if x.strip()]),'| err',str(o.get('err') or '')[:120])
 " 2>&1 | cut -c1-330 || true
+echo "--- server log lines about document reminders, last 8 hours ---"
+SINCE=$(date -u -d '8 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" "https://logging.googleapis.com/v2/entries:list" -d "{\"resourceNames\":[\"projects/$P\"],\"filter\":\"timestamp>=\\\"$SINCE\\\" AND (textPayload:\\\"sent docs\\\" OR textPayload:\\\"sd log\\\" OR (severity>=ERROR AND resource.labels.service_name=\\\"tick\\\"))\",\"orderBy\":\"timestamp desc\",\"pageSize\":25}" | python3 -c "
+import json,sys,re
+J=json.load(sys.stdin)
+if 'error' in J: print('log read refused:',J['error'].get('message','')[:200])
+E=J.get('entries',[]);print('lines',len(E))
+for e in E[:25]:
+    t=e.get('textPayload') or json.dumps(e.get('jsonPayload') or e.get('protoPayload') or {})[:300]
+    t=re.sub(r'[\w.+-]+@[\w.-]+','[email]',t)
+    print(e.get('timestamp','')[5:19],e.get('severity',''),(e.get('resource',{}).get('labels',{}).get('service_name') or ''),'|',t[:260].replace('\n',' '))
+" 2>&1 | cut -c1-340 || true
