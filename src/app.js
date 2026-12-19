@@ -2168,7 +2168,7 @@ const MIC={rep:'<svg class="ric" viewBox="0 0 24 24" width="17" height="17" fill
  mail:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="16" height="13" rx="2.5"/><path d="M3.5 8.5l7.5 5.5 7.5-5.5"/><circle cx="19.5" cy="5.5" r="2.6" fill="currentColor" stroke="none"/></svg>',
  snz:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="8"/><path d="M12 8v4.8l3 1.8M5 3.5L2.8 5.6M19 3.5l2.2 2.1"/></svg>',
  chat:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16A2.5 2.5 0 0 1 4 13.5z"/></svg>'};
-const CSSV=98;
+const CSSV=99;
 function cssHeal(){try{if(location.protocol==='file:'||window._cssHealing)return;const have=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cssv'),10)||0;if(have>=CSSV)return;window._cssHealing=1;
  fetch('/index.html?c='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/<style[^>]*>([\s\S]*?)<\/style>/i.exec(t||'');const v=m?(+((/--cssv:\s*(\d+)/.exec(m[1])||[])[1])||0):0;window._cssHealing=0;if(!m||v<CSSV)return;const st=document.querySelector('head style');if(!st)return;st.textContent=m[1];try{_tsInit=false;_tsBase.length=0;_tsBase._on=false;textSizeApply(tsGet())}catch(e){}}).catch(()=>{window._cssHealing=0})}catch(e){}}
 setTimeout(cssHeal,1500);setInterval(cssHeal,90e3);
@@ -6353,12 +6353,14 @@ function mailLblChip(name,extra){const l=(MV().labels||[]).find(x=>x.name===name
 function sdFromFiles(tx0,items){const seen=new Set();items=items.filter(x=>{const k=x.name+'|'+(x.size||'');if(seen.has(k))return false;seen.add(k);return true});if(!items.length){toast('No attachments');return}
  const deals=(S.tx||[]).filter(mailLive).sort((a,b)=>String(a.f.address||'').localeCompare(String(b.f.address||'')));
  /* where a file can go: sent right away, marked Need to upload, put on a waiting list, or attached to a message to our agent */
- const C=[['now','📤 Send now'],['up','⬆ Need to upload']].concat(sdSides()).concat([['pchat','💬 Agent chat']]);
- const md=aiModal(`<h3 style="margin:0">Send docs</h3><p class="mut small" style="margin:4px 0 0">Tick where each file goes. A file can go to more than one place.</p><label class="f" style="margin-top:10px">Deal<select id="sfTx"><option value=""></option>${deals.map(t=>`<option value="${t.id}" ${tx0&&t.id===tx0.id?'selected':''}>${esc(t.f.address||'(no address)')}</option>`).join('')}</select></label>
- <div class="sfwrap"><table class="sftab"><thead><tr><th style="text-align:left">File</th>${C.map(([k,l])=>`<th><button type="button" class="linkbtn small" data-sfall="${esc(k)}" title="Tick or untick this for every file">${esc(l)}</button></th>`).join('')}</tr></thead><tbody>${items.map((x,i)=>`<tr><td class="sfname" title="${esc(x.name)}">${esc(x.name)}</td>${C.map(([k])=>`<td><input type="checkbox" data-sfc="${i}|${esc(k)}" ${k==='now'?'checked':''} style="width:auto"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ const cut=(l,n)=>{l=String(l||'');return l.length>n?l.slice(0,n-1).trim()+'…':l};
+ /* [key, short label on the button, what it does] */
+ const C=[['now','📤 Send now','Email it right away, from this window'],['up','⬆ Upload','Put it on Need to upload'],['ds','🖊 DocuSign','Line it up under Documents to send, for a DocuSign draft (PDFs)']].concat(sdSides().map(([k,l])=>[k,k==='oth'?'✍️ Waiting':k==='us'?'📥 Needed':cut(l,16),'Add it to the list: '+l])).concat([['pchat','💬 Agent chat','Attach it to a new message to the agent we represent']]);
+ const md=aiModal(`<h3 style="margin:0">Send docs</h3><p class="mut small" style="margin:4px 0 0">Click a button to turn it on for that file. A file can go to more than one place.</p><label class="f" style="margin-top:10px">Deal<select id="sfTx"><option value=""></option>${deals.map(t=>`<option value="${t.id}" ${tx0&&t.id===tx0.id?'selected':''}>${esc(t.f.address||'(no address)')}</option>`).join('')}</select></label>
+ <div class="sfgrid"><div class="sfrow sfhead"><span class="sfname mut small">Every file</span><span class="sfbs">${C.map(([k,l,h])=>`<button type="button" class="sfb sfall" data-sfall="${esc(k)}" title="Turn this on or off for every file">${esc(l)}</button>`).join('')}</span></div>${items.map((x,i)=>`<div class="sfrow"><span class="sfname" title="${esc(x.name)}">${esc(x.name)}</span><span class="sfbs">${C.map(([k,l,h])=>`<button type="button" class="sfb${k==='now'?' on':''}" data-sfc="${i}|${esc(k)}" aria-pressed="${k==='now'}" title="${esc(h)}">${esc(l)}</button>`).join('')}</span></div>`).join('')}</div>
  <div id="sfNow"></div>
- <div class="row end" style="margin-top:12px"><button class="btn" data-m="no">Cancel</button><button class="btn pri" id="sfOk">Add</button></div>`);const bx=md.querySelector('.mbox');bx.style.maxWidth='860px';
- const q=x=>bx.querySelector(x);const picks=k=>items.filter((x,i)=>{const c=bx.querySelector('[data-sfc="'+i+'|'+k+'"]');return c&&c.checked});const st={subj:0,msg:0,rc:0,txId:''};
+ <div class="row end" style="margin-top:12px"><button class="btn" data-m="no">Cancel</button><button class="btn pri" id="sfOk">Add</button></div>`);const bx=md.querySelector('.mbox');bx.style.maxWidth='1080px';bx.style.width='96%';
+ const q=x=>bx.querySelector(x);const picks=k=>items.filter((x,i)=>{const c=bx.querySelector('[data-sfc="'+i+'|'+k+'"]');return c&&c.classList.contains('on')});const st={subj:0,msg:0,rc:0,txId:''};
  const draw=()=>{const tx=getTx(q('#sfTx').value);const N=picks('now');const box=q('#sfNow');const any=C.some(([k])=>picks(k).length);
   if(!tx||!N.length){box.innerHTML='';st.txId='';q('#sfOk').textContent='Add';q('#sfOk').disabled=!any;return}
   const addr=tx.f.address||'this file';const wait=sdOpen(tx,'now');const defS=sdNowSubj(addr,wait.map(d=>d.name).concat(N.map(x=>x.name)));const c=sdCfg(tx,'now');
@@ -6374,8 +6376,9 @@ function sdFromFiles(tx0,items){const seen=new Set();items=items.filter(x=>{cons
   else if(!st.subj&&!String(c.subj||'').trim())q('#sfSubj').value=defS;
   q('#sfNote').textContent=(wait.length?wait.length+' document'+(wait.length===1?' is':'s are')+' already waiting on Send documents and will go on the same email. ':'')+'The greeting and your signature are added for you.';
   q('#sfOk').textContent=q('#sfSend').checked?'Send and add':'Add';q('#sfOk').disabled=false};
- bx.addEventListener('change',e=>{if(e.target.dataset&&(e.target.dataset.sfc||e.target.id==='sfTx'))draw()});
- bx.querySelectorAll('[data-sfall]').forEach(b=>b.onclick=()=>{const k=b.dataset.sfall;const L=[...bx.querySelectorAll('[data-sfc$="|'+k+'"]')];const on=!L.every(c=>c.checked);L.forEach(c=>c.checked=on);draw()});draw();
+ const setB=(c,on)=>{c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false')};const allUp=()=>bx.querySelectorAll('[data-sfall]').forEach(b=>{const L=[...bx.querySelectorAll('[data-sfc$="|'+b.dataset.sfall+'"]')];b.classList.toggle('on',L.length>0&&L.every(c=>c.classList.contains('on')))});
+ bx.addEventListener('change',e=>{if(e.target.id==='sfTx')draw()});
+ bx.addEventListener('click',e=>{const c=e.target.closest('[data-sfc]');if(c){setB(c,!c.classList.contains('on'));allUp();draw();return}const b=e.target.closest('[data-sfall]');if(b){const L=[...bx.querySelectorAll('[data-sfc$="|'+b.dataset.sfall+'"]')];const on=!L.every(x=>x.classList.contains('on'));L.forEach(x=>setB(x,on));allUp();draw()}});allUp();draw();
  q('#sfOk').onclick=async()=>{const tx=getTx(q('#sfTx').value);if(!tx){toast('Pick the deal');return}const P={};C.forEach(([k])=>P[k]=picks(k));if(!C.some(([k])=>P[k].length))return;
   const now={on:P.now.length>0,send:!!(q('#sfSend')&&q('#sfSend').checked),to:(q('#sfTo')||{}).value||'',cc:(q('#sfCc')||{}).value||'',subj:st.subj?String(q('#sfSubj').value||'').trim():'',msg:st.msg?String(q('#sfMsg').value||'').trim():'',rc:st.rc,tpl:st.tpl||''};
   if(now.on&&now.send&&!String(now.to).trim()){toast('Add who the email goes to first');q('#sfTo').focus();return}
@@ -6384,9 +6387,13 @@ function sdFromFiles(tx0,items){const seen=new Set();items=items.filter(x=>{cons
   const got=new Map();let bad=0;for(const x of used){try{const bl=await x.get();got.set(x,new File([bl],x.name,{type:x.type||bl.type||'application/pdf'}))}catch(e){bad++;console.warn('send docs',e)}}
   const F=k=>P[k].map(x=>got.get(x)).filter(Boolean);const done=[];tx.sdocs=tx.sdocs||[];
   /* lists: one line per file, the file attached */
-  for(const [k] of C){if(k==='up'||k==='pchat')continue;for(const f of F(k)){try{const d={id:uid(),side:k,name:sdDocName(f.name),sent:today(),atts:[],done:false,note:''};tx.sdocs.push(d);d.atts=await sdPut(d.id,[f])}catch(e){bad++}}if(F(k).length&&k!=='now')done.push(F(k).length+' on '+((sdSides().find(z=>z[0]===k)||[])[1]||'a list'))}
+  for(const [k] of C){if(k==='up'||k==='pchat'||k==='ds')continue;for(const f of F(k)){try{const d={id:uid(),side:k,name:sdDocName(f.name),sent:today(),atts:[],done:false,note:''};tx.sdocs.push(d);d.atts=await sdPut(d.id,[f])}catch(e){bad++}}if(F(k).length&&k!=='now')done.push(F(k).length+' on '+((sdSides().find(z=>z[0]===k)||[])[1]||'a list'))}
   /* Need to upload: the file has to be on this deal's documents, so it is saved there first when it is not */
-  if(F('up').length){try{const have=new Set(sdRecvList(tx,true).map(sdRvKey));const miss=F('up').filter(f=>!have.has(f.name.toLowerCase()+'|'+f.size));if(miss.length)await sdRvUpload(tx,miss)}catch(e){}let n=0;F('up').forEach(f=>{if(sdUpAdd(getTx(tx.id)||tx,f.name,f.name.toLowerCase()+'|'+f.size))n++});done.push(F('up').length+' on Need to upload')}
+  const isPdf9=f=>/pdf/i.test(f.type||'')||/\.pdf$/i.test(f.name||'');const DS=F('ds').filter(isPdf9);const dsSkip=F('ds').length-DS.length;
+  if(F('up').length||DS.length){try{const have=new Set(sdRecvList(tx,true).map(sdRvKey));const miss=[...new Set(F('up').concat(DS))].filter(f=>!have.has(f.name.toLowerCase()+'|'+f.size));if(miss.length)await sdRvUpload(tx,miss)}catch(e){}}
+  /* DocuSign: lined up on the Documents to send tray, where the order, the fields and the subject are set before the draft is made */
+  if(F('ds').length){const t9=getTx(tx.id)||tx;let n=0;try{const all=sdRecvList(t9,true);const L=DS.map(f=>all.find(o=>sdRvKey(o)===f.name.toLowerCase()+'|'+f.size)).filter(Boolean);dsqAdd(t9,L);n=L.length}catch(e){}done.push(n+' on Documents to send for DocuSign'+(dsSkip?' ('+dsSkip+' left out, not PDFs)':''))}
+  if(F('up').length){let n=0;F('up').forEach(f=>{if(sdUpAdd(getTx(tx.id)||tx,f.name,f.name.toLowerCase()+'|'+f.size))n++});done.push(F('up').length+' on Need to upload')}
   const t1=getTx(tx.id)||tx;
   if(now.on&&F('now').length){const pt={};if(now.rc){pt.to=now.to;pt.cc=now.cc;if(now.tpl)pt.tpl=now.tpl}if(now.subj)pt.subj=now.subj;if(now.msg)pt.msg=now.msg;if(Object.keys(pt).length)sdSet(t1,'now',pt)}
   touch(t1,1);try{sdSync(t1)}catch(e){}try{flushAll()}catch(e){}
