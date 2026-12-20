@@ -1055,6 +1055,73 @@ async function ruleNotify(ids, txId) {
   }
   if (items.length) await notify(items);
 }
+/* ---------- new inbox mail is filed to its deal without TC Desk being open ----------
+   Only for a person who has "File confident matches automatically" on (the app mirrors it to mailprefs.<login>.srvfile).
+   Only on signs that name one property: that person's Gmail label for it, the street number and street in the subject or
+   opening lines, an escrow number or a file code. Who the email is from is never enough here. Newsletters and other list
+   mail, a conversation taken off a deal before (mailno/), and anything that points at more than one property are left alone. */
+let _dealIx = null;
+async function dealIndex() {
+  if (_dealIx && Date.now() - _dealIx.at < 3 * 60e3) return _dealIx.L;
+  const snap = await db.collection('transactions').get(); const L = [];
+  snap.docs.forEach(d => {
+    let t = null; try { t = dec(d.data()); } catch (e) { return; } const f = (t && t.f) || null; if (!f) return;
+    if (['Canceled', 'Expired', 'Archived'].includes(f.status)) return;
+    const a = String(f.address || '').toLowerCase(); const mm = /^(\d+)\s+([a-z0-9']+)/.exec(a);
+    const esc = Object.keys(f).filter(x => /^(escrow_?(no|num|number|#)|esc_no|escrow_file_?(no|number))$/i.test(x)).map(x => String(f[x] || '').trim()).filter(x => x.length >= 5 && (x.match(/\d/g) || []).length >= 4);
+    const code = String(f.file_code || '').toLowerCase().trim();
+    L.push({ id: d.id, kind: t.kind || 'transaction', status: String(f.status || ''), copy: /\(copy\)/i.test(a + ' ' + String(f.title || '')), up: +t.updatedAt || 0, num: mm ? mm[1] : '', street: mm ? mm[2] : '', esc, code: code.length >= 4 ? code : '' });
+  });
+  _dealIx = { at: Date.now(), L }; return L;
+}
+/*AUTOPICK*/
+function autoPickFrom(L, lbls, txt) {
+  const rx = s => new RegExp('(^|[^\\w])' + String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\w])');
+  lbls = (lbls || []).map(x => String(x || '').toLowerCase()); txt = String(txt || '').toLowerCase();
+  if (lbls.filter(l => /(^|\/)\.{1,2}(property|listing) files\//i.test(l)).length > 1) return null; // filed under two properties by hand: not ours to decide
+  const sc = [];
+  for (const d of (L || [])) {
+    const why = []; let s = 0, lb = false, ad = false;
+    if (d.num && d.street) {
+      if (lbls.some(l => rx(d.num).test(l) && rx(d.street).test(l))) { lb = true; s += 6; why.push('your Gmail label'); }
+      if (rx(d.num).test(txt) && rx(d.street).test(txt)) { ad = true; s += 5; why.push('address in the email'); }
+    }
+    if ((d.esc || []).some(x => txt.includes(String(x).toLowerCase()))) { s += 5; why.push('escrow number'); }
+    if (d.code && rx(d.code).test(txt)) { s += 4; why.push('file code'); }
+    if (s) sc.push({ d, s, lb, ad, why });
+  }
+  if (!sc.length) return null;
+  // several records at one address (a listing and its transaction, a copy): the open transaction stands for all of them
+  const rank = x => (x.d.kind === 'transaction' ? 40 : 0) + (/clos|cancel|expir|withdr/i.test(x.d.status) ? -15 : 20) - (x.d.copy ? 30 : 0) + x.s * 0.01 + (x.d.up || 0) / 1e15;
+  const G = new Map();
+  sc.forEach(x => { const k = x.d.num && x.d.street ? x.d.num + '|' + x.d.street : 'id:' + x.d.id; const o = G.get(k);
+    if (!o) { G.set(k, x); return; } const keep = rank(x) > rank(o) ? x : o, drop = keep === x ? o : x;
+    keep.s = Math.max(keep.s, drop.s); keep.lb = keep.lb || drop.lb; keep.ad = keep.ad || drop.ad; keep.why = [...new Set(keep.why.concat(drop.why))]; G.set(k, keep); });
+  const R = [...G.values()].sort((a, b) => b.s - a.s);
+  if (R.filter(x => x.lb).length > 1 || R.filter(x => x.ad).length > 2) return null; // a summary that touches several deals
+  const top = R[0], two = R[1];
+  if (top.s < 5 || (two && top.s < two.s * 2)) return null;
+  return { id: top.d.id, why: top.why.join(', ') };
+}
+/*/AUTOPICK*/
+async function autoFileNew(login, th, ids) {
+  const pref = await mailPref(login); if (pref.srvfile !== true) return 0;
+  const key = (login + '_' + th).replace(/[^\w.@+-]/g, '_');
+  if ((await db.doc('mailno/' + key).get()).exists) return 0;
+  const t = await gmail(login, `threads/${th}?format=metadata&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Id&metadataHeaders=Precedence`);
+  const msgs = (t.messages || []).filter(m => !(m.labelIds || []).includes('DRAFT')); if (!msgs.length) return 0;
+  if (!msgs.some(m => (m.labelIds || []).includes('INBOX'))) return 0; // only mail that reached the inbox, never something we just sent
+  const H = (m, n) => { const h = (((m.payload || {}).headers) || []).find(x => String(x.name || '').toLowerCase() === n); return h ? String(h.value || '') : ''; };
+  if (msgs.some(m => H(m, 'list-unsubscribe') || H(m, 'list-id') || /bulk|list|junk/i.test(H(m, 'precedence')))) return 0;
+  const subject = H(msgs[0], 'subject'); const txt = subject + ' ' + msgs.map(m => String(m.snippet || '')).join(' ');
+  const used = new Set(); msgs.forEach(m => (m.labelIds || []).forEach(x => used.add(x)));
+  const lab = await gmail(login, 'labels'); const lbls = ((lab && lab.labels) || []).filter(l => l && l.type === 'user' && used.has(l.id)).map(l => String(l.name || ''));
+  const pick = autoPickFrom(await dealIndex(), lbls, txt); if (!pick) return 0;
+  const n = await mailThreadFile(login, th, pick.id, true);
+  await db.doc('mailrule/' + key).set({ login, thread: th, tx: pick.id, by: 'TC Desk', at: Date.now(), subject: subject.slice(0, 200), label: '', srv: 1, why: pick.why });
+  if (n) { try { await ruleNotify(msgs.map(m => m.id), pick.id); } catch (e) { console.warn('auto notify', e.message); } try { await mailLabel(login, th, pick.id, ''); } catch (e) {} }
+  return n || 0;
+}
 async function rulePush(login, hid) {
   login = String(login || '').toLowerCase(); if (!login || !(await isTeam(login))) return 0;
   const ref = db.doc('srv/rp_' + login.replace(/[^\w@+-]/g, '_')); const st = (await ref.get()).data() || {};
@@ -1065,7 +1132,8 @@ async function rulePush(login, hid) {
   (res.history || []).forEach(h => (h.messagesAdded || []).forEach(x => { const m = x.message; if (!m || !m.threadId || (m.labelIds || []).includes('DRAFT')) return; if (!byT.has(m.threadId)) byT.set(m.threadId, []); byT.get(m.threadId).push(m.id); }));
   let filed = 0;
   for (const [th, ids] of byT) {
-    const rref = db.doc('mailrule/' + (login + '_' + th).replace(/[^\w.@+-]/g, '_')); const rs = await rref.get(); if (!rs.exists) continue;
+    const rref = db.doc('mailrule/' + (login + '_' + th).replace(/[^\w.@+-]/g, '_')); const rs = await rref.get();
+    if (!rs.exists) { try { filed += await autoFileNew(login, th, ids); } catch (e) { console.warn('auto file', e.message); } continue; }
     const r = dec(rs.data()); if (!r.tx) continue;
     try {
       const n = await mailThreadFile(login, th, r.tx, true, ids); filed += n || 0;
@@ -1428,6 +1496,7 @@ exports.mailAct = onDocumentCreated({ document: 'mailact/{id}', memory: '512MiB'
     if (r.act === 'unfile') {
       // wrong deal: stop auto-filing, take this mailbox's copies of the thread off the deal, remove the property label
       await db.doc('mailrule/' + (login + '_' + r.thread).replace(/[^\w.@+-]/g, '_')).delete().catch(() => {});
+      await db.doc('mailno/' + (login + '_' + r.thread).replace(/[^\w.@+-]/g, '_')).set({ at: Date.now(), tx: r.tx || '' }).catch(() => {});
       const t = await gmail(login, `threads/${r.thread}?format=minimal`);
       for (const m of (t.messages || [])) {
         const fr = db.doc('fmail/' + m.id); const s = await fr.get(); if (!s.exists) continue;
