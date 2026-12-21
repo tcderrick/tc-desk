@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:102}
+:root{--cssv:103}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1706,6 +1706,11 @@ html.dark .pktkeys{background:#22252b;color:#e6e8ec;border-color:#3a3f48}html.da
 .sdrvsel b{flex-basis:auto;white-space:nowrap}
 @media(min-width:900px){.sdrvsel{padding:6px 0 6px 10px;flex-wrap:nowrap}}
 .sdrvck{cursor:pointer}
+/* preview top bar: the document name and arrows keep a real width; when the tools do not fit beside them, the tools move to their own line */
+.pkttop>.row:first-child{flex:1 1 420px!important;min-width:min(100%,300px)}
+.pkttop>.row:first-child>div:last-child{flex:1 1 auto;min-width:150px}
+.pkttop>.row:first-child .mut.small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1000px){.pkttop{padding:8px 10px;gap:8px}.pkttop>.row:last-child{flex:1 1 100%;flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}.pkttop>.row:last-child>*{flex:none}.pkttop>.row:last-child>[data-pktdone]{position:sticky;right:0;box-shadow:-10px 0 10px -4px #fff}html.dark .pkttop>.row:last-child>[data-pktdone]{box-shadow:-10px 0 10px -4px #1f2329}}
 /*DARK*/
 
 
