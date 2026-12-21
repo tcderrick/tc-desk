@@ -7235,9 +7235,15 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
   if(tx&&S.fmF!=='all'){const L=fmThreads(tx).filter(fmTFilt[fmTFilt[S.fmF]?S.fmF:'open'][1]).filter(t=>t.k!==fmTk(rec));S.fmSel=L.length?L[0].root.id:''}
   try{mailNotMeInbox(TL)}catch(er){console.warn('not me inbox',er)}toast('Off your list and out of your Gmail inbox. The rest of the team still has it.')}
  S._fmSig='';try{if(S.view==='detail'&&S.tab==='fmail')renderTab();refreshFmTab()}catch(er){}});
-function fmShowBody(){try{fmTopFit()}catch(e){}document.querySelectorAll('.fmview[data-id]').forEach(v=>{if(!v.querySelector('iframe')&&!v._ld){v._ld=1;fmShowOne(v)}})}
+document.addEventListener('click',e=>{const r=e.target&&e.target.closest&&e.target.closest('[data-fmretry]');if(!r)return;const v=r.closest('.fmview');if(v){v.innerHTML='<div class="mut small" style="padding:12px">Loading…</div>';v._ld=1;fmShowOne(v)}});
+/* coming back to TC Desk: any email still showing Loading or a failed load is fetched again */
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;try{document.querySelectorAll('.fmview[data-id]').forEach(v=>{if(!v.querySelector('iframe')&&(v.querySelector('[data-fmretry]')||Date.now()-(v._ldAt||0)>8000)){v._ld=0}});fmShowBody()}catch(e){}});
+function fmShowBody(){try{fmTopFit()}catch(e){}document.querySelectorAll('.fmview[data-id]').forEach(v=>{if(!v.querySelector('iframe')&&!v._ld){v._ld=1;v._ldAt=Date.now();fmShowOne(v)}})}
 async function fmShowOne(v){if(!v)return;const id=v.dataset.id;S._fmH=S._fmH||{};const h0=S._fmH[id]||Math.round(Math.max(420,window.innerHeight*0.7));if(!v.querySelector('iframe'))v.style.minHeight=h0+'px';S._fmBody=S._fmBody||{};let b=S._fmBody[id];
- if(!b){try{b=await db.collection('fmbody').doc(id).get()}catch(e){b=null}b=b||{html:'',text:''};S._fmBody[id]=b}
+ /* the body is fetched with a time limit: on a phone the request can stall when the connection drops or the app was in the background. A stalled or failed fetch is tried twice more, then offers a retry, and nothing empty is kept. */
+ if(!b){let got=null,fail=0;for(let n=0;n<3&&!got;n++){try{got=await Promise.race([db.collection('fmbody').doc(id).get(),new Promise((_,rj)=>setTimeout(()=>rj(new Error('slow')),n?15000:9000))]);if(!got)break}catch(e){fail=1;got=null}}
+  if(!got&&fail){const v3=v.isConnected?v:null;if(v3&&v3.dataset.id===id){v3._ld=0;v3.innerHTML='<div class="mut small" style="padding:12px">This email did not load. <button type="button" class="btn sm" data-fmretry="1">Try again</button></div>'}return}
+  b=got||{html:'',text:''};S._fmBody[id]=b}
  const v2=v.isConnected?v:null;if(!v2||v2.dataset.id!==id)return;
  const html=b.html?b.html:'<pre style="white-space:pre-wrap;font:14px/1.5 Arial,sans-serif;margin:0">'+esc(b.text||'(no text)')+'</pre>';
  const fr=document.createElement('iframe');fr.className='fmfr';fr.setAttribute('sandbox','allow-same-origin allow-popups allow-popups-to-escape-sandbox');fr.srcdoc='<base target="_blank"><style>body{font:14px/1.5 Arial,sans-serif;color:#101828;margin:12px;word-wrap:break-word}img{max-width:100%;height:auto}</style>'+html;
