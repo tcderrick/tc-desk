@@ -650,6 +650,7 @@ function actDiff(b, a, L) {
     else if (d.done && !o.done) push('doc', `${d.side === 'us' ? 'Done' : 'Back'}: ${d.name || 'document'}`, 'doc:' + d.id + ':done');
   });
   // DocuSign
+  if (a.dsqSt === 'ready' && b.dsqSt !== 'ready' && ((a.dsq || []).filter(x => x && x.k)).length) push('dsign', `DocuSign ready to send: Documents to send (${(a.dsq || []).filter(x => x && x.k).length})`, 'dsq:' + Date.now());
   const bds = new Map((b.dsign || []).map(d => [d.id, d]));
   (a.dsign || []).forEach(d => { if (!d || !d.id) return; const o = bds.get(d.id);
     if (!o) push('dsign', `DocuSign added: ${d.name || 'envelope'}${d.st === 'ready' ? ' (ready to send)' : d.note ? ' (waiting on ' + d.note + ')' : ''}`, 'ds:' + d.id + ':add');
@@ -691,6 +692,9 @@ async function dealWritten(ev, col) {
     await pushSend(docs, { tx: id }, { title: (await kindName(a.kind) ? '🗂 New ' + String(await kindName(a.kind)).toLowerCase() : kind === 'listing' ? '🏡 New listing' : '📄 New transaction') + (a.createdBy ? ' · ' + a.createdBy : ''), body: [f.address, f.city].filter(Boolean).join(', ') || 'Untitled', tag: 'nd-' + id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}`);
     return;
   }
+  // the Documents to send tray switched to Ready
+  { const nq = ((a.dsq || []).filter(x => x && x.k)).length;
+    if (nq && a.dsqSt === 'ready' && b.dsqSt !== 'ready') { const docs = (await pushDocs('dsign')).filter(x => notMe(x, a.lastBy)); if (docs.length) await pushSend(docs, { tx: id }, { title: '✅ Ready to send in DocuSign' + (a.lastBy ? ' · ' + a.lastBy : ''), body: `Documents to send (${nq}) · ${f.address || 'a file'}${a.dsqNote ? ' · ' + a.dsqNote : ''}`.slice(0, 180), tag: 'dsq-' + id }, `${APP_URL}/#v=detail&tx=${encodeURIComponent(id)}&tab=sdocs`); } }
   const had = new Map((b.dsign || []).map(d => [d.id, d]));
   for (const d of (a.dsign || [])) {
     if (!d || !d.id) continue; const o = had.get(d.id);
