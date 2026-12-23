@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:106}
+:root{--cssv:107}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1719,6 +1719,10 @@ html.dark .pktkeys{background:#22252b;color:#e6e8ec;border-color:#3a3f48}html.da
 .mlmsg.open>.mlmst{position:sticky;top:-14px;z-index:2;border-bottom:1px solid var(--line);background:var(--card,#fff);border-radius:10px 10px 0 0}
 html.dark .mlmsg.open>.mlmst{background:#1b1d22}
 @media (max-width:760px){.mlwrap.mlwide.mlwsel .mlmsg.open>.mlmst{top:0}}
+/* inbox rows: labels can run to a little past the middle of the screen; each label trims with … only when space runs out */
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls{max-width:max(340px,calc(56vw - 330px))}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls>.mllbl{flex:0 1 auto;min-width:0;overflow:hidden}
+.mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls .mllbn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 /*DARK*/
 
 
