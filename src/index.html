@@ -1404,7 +1404,7 @@ html.dark .fmnmnote{background:#3a2a10;border-color:#6b4a14;color:#f5c26b}
  .mlwsel .mlfile .btn{padding:6px 11px}
  .mlwsel .mlfile.ok.fxo>div:first-child{flex:1 1 calc(100% - 130px)!important;flex-basis:calc(100% - 130px)!important}
 }
-:root{--cssv:107}
+:root{--cssv:108}
 #ptSdm{max-width:100%}
 @media (max-width:760px){
  .mobx{display:none!important}
@@ -1723,6 +1723,28 @@ html.dark .mlmsg.open>.mlmst{background:#1b1d22}
 .mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls{max-width:max(340px,calc(56vw - 330px))}
 .mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls>.mllbl{flex:0 1 auto;min-width:0;overflow:hidden}
 .mlwrap.mlwide:not(.mlwsel) .mlrow .mllbls .mllbn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* Documents to send on a phone: each file gets its own full-width name line, its details and buttons on the line below */
+@media (max-width:760px){
+.dsq{padding:10px}
+.dsqopt{gap:10px}
+.dsqsub{flex-wrap:wrap;min-width:0;gap:4px 8px}
+.dsqsub>b{flex:1 1 auto}
+.dsqsub>[data-dsqsubn]{order:1}
+.dsqsub textarea{order:2;flex:1 1 100%;width:100%}
+.dsqst{flex-wrap:wrap!important;width:100%}
+.dsqst select{flex:1 1 100%;width:100%!important}
+.dsqst .dsnote{flex:1 1 100%;min-width:0;width:100%}
+.dsqwho{width:100%}
+.dsqwho>b{flex:1 1 100%}
+.dsqrow{display:grid;grid-template-columns:16px 18px minmax(0,1fr) auto;column-gap:8px;row-gap:3px;align-items:center;padding:8px 2px}
+.dsqrow .dsqgrip{grid-column:1;grid-row:1/3}
+.dsqrow .dsqn{grid-column:2;grid-row:1}
+.dsqrow .mlchip{grid-column:3/5;grid-row:1;max-width:100%;justify-self:start;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:left;line-height:1.3}
+.dsqrow .mlchip .mltag{vertical-align:1px;margin-right:4px}
+.dsqrow .dsqinfo{grid-column:3;grid-row:2;white-space:normal}
+.dsqrow .dsqact{grid-column:4;grid-row:2}
+.dsqrow .pill{grid-column:3/5;grid-row:3;justify-self:start}
+}
 /*DARK*/
 
 
